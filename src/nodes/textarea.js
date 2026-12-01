@@ -20,6 +20,7 @@ import {
 } from './scrollbars.js';
 import { lineHeightOf } from '../styles.js';
 import { installMethods } from './install.js';
+import { cutLine, overflowMark } from './fieldoverflow.js';
 import { rangeBands } from './text.js';
 import { CARET_WIDTH, CARET_RESERVE, TextInputNode } from './textinput.js';
 import { TextAreaKeys } from './textkeys.js';
@@ -255,7 +256,13 @@ export class TextAreaNode extends TextInputNode {
     // flush edge is the left one, where the caret has the whole box in front
     // of it, and only a line that fills its width exactly could reach the
     // other end — so nothing is taken off a direction that does not need it.
-    const width = this.contentBox().width || undefined;
+    //
+    // A field that does not wrap (`textWrap: 'nowrap'`, CSS's `white-space:
+    // nowrap`) has no container to wrap to: a line to each line break, as
+    // wide as it is, and the box is placed against the field by `_blockX`.
+    const width = this._nowrap()
+      ? undefined
+      : this.contentBox().width || undefined;
     const maxWidth =
       width === undefined || direction !== 'rtl'
         ? width
@@ -291,6 +298,78 @@ export class TextAreaNode extends TextInputNode {
     if (newProps.rows !== before.rows) this.invalidateMeasure('props');
   }
 
+  /** `textWrap: 'nowrap'`: a line to each line break, scrolled across where
+   * one is wider than the box, as CSS's `white-space: nowrap` lays out a
+   * `<textarea>`. */
+  _nowrap() {
+    return this.style.textWrap === 'nowrap';
+  }
+
+  /**
+   * Where the laid-out text starts across the content box, scrolled. A
+   * wrapping field's lines were placed by the engine in the box they wrapped
+   * to. A field that does not wrap was laid out at its own width, so its
+   * block is placed here: by `textAlign` where it fits, against its start
+   * edge where it does not, which is the edge the scroll counts from.
+   */
+  _blockX(layout, content, overflowing = layout.width > content.width) {
+    if (!this._nowrap()) return content.x;
+    const rtl = this.direction === 'rtl';
+    const free = content.width - layout.width;
+    let offset;
+    if (overflowing) offset = rtl ? free : 0;
+    else {
+      let align = this.style.textAlign ?? 'start';
+      if (align === 'start') align = rtl ? 'right' : 'left';
+      else if (align === 'end') align = rtl ? 'left' : 'right';
+      offset = align === 'right' ? free : align === 'center' ? free / 2 : 0;
+    }
+    return content.x + offset + this._scrollShift();
+  }
+
+  /** How far a field that does not wrap scrolls across: its widest line
+   * past the box, less the caret's reserve, as `<textinput>`'s. */
+  _maxScrollXArea(layout = this._valueLayout()) {
+    if (!this._nowrap() || !layout) return 0;
+    return Math.max(
+      0,
+      layout.width - (this.contentBox().width - CARET_RESERVE * this.scale),
+    );
+  }
+
+  /**
+   * The text a field that does not wrap draws while nobody is editing it:
+   * each line wider than what shows of it cut to end in `textOverflow`'s
+   * mark, a line at a time, as CSS cuts each line box (`fieldoverflow.js`).
+   * What shows of a line runs from its start edge to the far edge of the
+   * box, scroll and all, so a field scrolled to the end of its lines cuts
+   * nothing. Null where nothing is cut.
+   */
+  _cutText(shown, layout, content) {
+    const mark = overflowMark(this.style.textOverflow);
+    if (mark === null || this._focused || !this._nowrap()) return null;
+    if (layout.width <= content.width) return null;
+    const [a, b] = this._selection();
+    // a selection drawn is drawn over the value's own lines
+    if (this._showsSelection() && a !== b) return null;
+    const fonts = this.app.fonts;
+    const s = this.resolvedTextStyle();
+    const room = content.width + this._scrollX;
+    const { direction, lineHeight } = this._wrappedOptions();
+    const key = `${shown}|${mark}|${room}|${direction}|${s.family}|${s.size}|${s.weight}|${s.style}|${s.letterSpacing}|${JSON.stringify(s.features ?? null)}`;
+    if (this._cutKey !== key) {
+      this._cutKey = key;
+      const width = (text) =>
+        fonts.layout([{ text, ...s }], s, { direction, lineHeight }).width;
+      const lines = shown.split('\n');
+      const cut = lines.map((line) => cutLine(line, mark, room, width));
+      this._cutTextCache = cut.some((line, i) => line !== lines[i])
+        ? cut.join('\n')
+        : null;
+    }
+    return this._cutTextCache;
+  }
+
   /** The wrapped value flows from the top of the content box, scrolled —
    * there is no single line to centre, so none of `_lineMetrics` applies.
    * Everything written against this (`textIndexAt`, `textCaretRect`,
@@ -299,7 +378,11 @@ export class TextAreaNode extends TextInputNode {
     const layout = this._valueLayout();
     if (!layout) return null;
     const content = this.contentBox();
-    return { layout, x: content.x, y: content.y - this._scrollY };
+    return {
+      layout,
+      x: this._blockX(layout, content),
+      y: content.y - this._scrollY,
+    };
   }
 
   /** How far the wrapped text reaches past the viewport. The measurement a
@@ -319,32 +402,61 @@ export class TextAreaNode extends TextInputNode {
    * the window behind a short field instead of dying on it.
    */
   canScroll(dx, dy) {
-    return Boolean(dy) && this._maxScrollY() > 0;
+    return (
+      (Boolean(dy) && this._maxScrollY() > 0) ||
+      (Boolean(dx) && this._maxScrollXArea() > 0)
+    );
   }
 
   /** Room to move in the direction of this delta, from where it is now. */
   scrollRoom(dx, dy) {
-    if (!dy) return false;
-    return dy > 0 ? this._scrollY < this._maxScrollY() : this._scrollY > 0;
+    if (dy) {
+      return dy > 0 ? this._scrollY < this._maxScrollY() : this._scrollY > 0;
+    }
+    if (!dx || !this._nowrap()) return false;
+    const forward = this.direction === 'rtl' ? dx < 0 : dx > 0;
+    return forward ? this._scrollX < this._maxScrollXArea() : this._scrollX > 0;
   }
 
   /** `scrollBy(dy)`, or `scrollBy({x, y})` — the shape `Scrollable` takes,
-   * so the wheel's default action calls every scroller the same way. `x` is
-   * accepted and ignored: wrapped text has no horizontal extent. */
+   * so the wheel's default action calls every scroller the same way. `x`
+   * scrolls only a field that does not wrap: wrapped text has no horizontal
+   * extent. */
   scrollBy(by) {
     // logical, like Scrollable's — the public unit
+    const dx = typeof by === 'number' ? 0 : (by?.x ?? 0);
     const dy = typeof by === 'number' ? by : (by?.y ?? 0);
-    this._scrollByDevice(0, dy * this.scale);
+    this._scrollByDevice(dx * this.scale, dy * this.scale);
   }
 
-  /** Device-pixel core, the wheel's entry (see Scrollable). */
+  /** Device-pixel core, the wheel's entry (see Scrollable). `dx` counts
+   * across from the start edge, as `_scrollX` does, so it is turned round
+   * for a field that reads right to left. */
   _scrollByDevice(dx, dy) {
-    if (!dy) return;
-    const next = Math.min(Math.max(0, this._scrollY + dy), this._maxScrollY());
-    if (next === this._scrollY) return;
-    this._scrollY = next;
+    let moved = false;
+    if (dy) {
+      const next = Math.min(
+        Math.max(0, this._scrollY + dy),
+        this._maxScrollY(),
+      );
+      if (next !== this._scrollY) {
+        this._scrollY = next;
+        moved = true;
+      }
+    }
+    if (dx && this._nowrap()) {
+      const by = this.direction === 'rtl' ? -dx : dx;
+      const next = Math.min(
+        Math.max(0, this._scrollX + by),
+        this._maxScrollXArea(),
+      );
+      if (next !== this._scrollX) {
+        this._scrollX = next;
+        moved = true;
+      }
+    }
     // an inner scroll moves pixels only inside the field's own clip
-    this.root?.invalidate(false, this, 'scroll');
+    if (moved) this.root?.invalidate(false, this, 'scroll');
   }
 
   /** Visual lines that fit in the viewport — one Page keypress worth. */
@@ -476,12 +588,30 @@ export class TextAreaNode extends TextInputNode {
       Math.max(0, layout.height - content.height),
     );
     this._scrollY = Math.max(0, this._scrollY);
+    // Across, for a field that does not wrap: the caret is kept in view
+    // while focused, as `<textinput>`'s is, and the scroll is otherwise
+    // left where it was, as the one down is.
+    if (!this._nowrap()) this._scrollX = 0;
+    else {
+      if (this._focused) {
+        const at = this._blockX(layout, content) - content.x + pos.x;
+        const limit = content.width - CARET_RESERVE * this.scale;
+        let shift = this._scrollShift();
+        if (at > limit) shift -= at - limit;
+        if (at < 0) shift -= at;
+        this._scrollX = this.direction === 'rtl' ? shift : -shift;
+      }
+      this._scrollX = Math.min(
+        Math.max(0, this._scrollX),
+        this._maxScrollXArea(layout),
+      );
+    }
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(content.x, content.y, content.width, content.height);
     ctx.clip();
-    const originX = content.x;
+    const originX = this._blockX(layout, content);
     const originY = content.y - this._scrollY;
 
     const [a, b] = this._selection();
@@ -520,7 +650,27 @@ export class TextAreaNode extends TextInputNode {
       if (rects.length) ctx.fillRects(rects);
     }
 
-    shown.draw(ctx, originX, originY);
+    const cut = this._cutText(
+      isEmpty ? (this.props.placeholder ?? '') : this._displayValue(),
+      shown,
+      content,
+    );
+    if (cut === null) {
+      shown.draw(
+        ctx,
+        isEmpty ? this._blockX(shown, content) : originX,
+        originY,
+      );
+    } else {
+      const ink = this._wrappedLayout(
+        cut,
+        isEmpty
+          ? (this.props.placeholderColor ?? this.theme.textMuted)
+          : this.resolvedTextStyle().color,
+      );
+      // placed against the start edge the lines it was cut from were
+      ink.draw(ctx, this._blockX(ink, content, true), originY);
+    }
     this._paintPreedit(ctx, originX, originY, this.resolvedTextStyle());
 
     if (this._focused && this._caretOn && a === b) {

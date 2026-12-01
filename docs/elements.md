@@ -1488,6 +1488,26 @@ selection on that text's lines where the two share a line height.
 | `rows`          | preferred height in text lines (default 3)                     |
 | everything else | as `<textinput>` (`onSubmit` fires on Ctrl+Enter, ⌘↩ on Cocoa) |
 
+`textWrap: 'nowrap'` in its style is CSS's `white-space: nowrap`: a line to
+each line break, however wide, the block placed by `textAlign` where it fits
+and against its start edge where it does not. It scrolls across as well as
+down — to follow the caret, and with a sideways wheel — and draws no bar for
+the scroll across.
+
+### `textOverflow` on a field
+
+`<textinput>` and `<textarea>` take `textOverflow` as CSS's `text-overflow`:
+`'ellipsis'` ends a line wider than the box in a `…`, and a string in quotes,
+`'"[...]"'`, ends it in that string. Only while the field is not focused: a
+field someone is typing in shows what they type and scrolls to the caret, as
+a browser's does. A `<textinput>` cuts its one line, a `<textarea>` each line
+of its own where it does not wrap, from its start edge to the far edge of the
+box, scroll included — so a field scrolled to the end of its lines cuts
+nothing. The cut is made by the field and not by the text engine, which takes
+no string, so it is the same on every backend: the most whole graphemes that
+fit beside the mark, measured with it. The placeholder is cut the same way.
+`<text>` reads only `'ellipsis'`, and a string clips.
+
 ## `<image>`
 
 | prop       |                                                                                        |
