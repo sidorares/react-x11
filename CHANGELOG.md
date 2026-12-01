@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.4.0](https://github.com/sidorares/react-x11/compare/v3.3.0...v3.4.0) (2026-12-01)
+
+
+### Features
+
+* text-overflow on &lt;textinput&gt; and &lt;textarea&gt;, and a &lt;textarea&gt; that does not wrap ([#1070](https://github.com/sidorares/react-x11/issues/1070)) ([d208405](https://github.com/sidorares/react-x11/commit/d208405dd32e60ba82749179800d5ee8111feddb))
+
+
+### Bug Fixes
+
+* **cocoa:** the first family in a font list that resolves wins, loaded or not ([#1073](https://github.com/sidorares/react-x11/issues/1073)) ([717397e](https://github.com/sidorares/react-x11/commit/717397e36e0f65f569f902a6f687855689e88480))
+* **deps:** ntk ^8.30.3, so a face loadFont registered lends glyphs only to text whose family list names it, and a glyph's ascender lands on a whole pixel ([#1072](https://github.com/sidorares/react-x11/issues/1072)) ([8aa7a5e](https://github.com/sidorares/react-x11/commit/8aa7a5e4404e4c72fbc0cd47bc7b51c6d1722933))
+
 ## [3.3.0](https://github.com/sidorares/react-x11/compare/v3.2.1...v3.3.0) (2026-11-25)
 
 
