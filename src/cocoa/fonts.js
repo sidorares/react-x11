@@ -539,6 +539,21 @@ const GENERIC_FAMILIES = new Set([
   ...SYSTEM_UI_ALIASES,
 ]);
 
+/** The face of `faces` nearest `weight`, an italic only for an italic. */
+function nearestFace(faces, weight, italic) {
+  let best = null;
+  let bestCost = Infinity;
+  for (const face of faces) {
+    const cost =
+      Math.abs(face.weight - weight) + (face.italic === italic ? 0 : 1000);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = face;
+    }
+  }
+  return best;
+}
+
 /** The size a face is probed at when the question has no size in it. */
 const PROBE_SIZE = 14;
 
@@ -1081,35 +1096,64 @@ export class CocoaFontManager {
     const key = `${family}|${weight}|${italic}|${size}`;
     let handle = this._fonts.get(key);
     if (!handle) {
-      // Faces the app loaded win over system matching for their family —
-      // an app that ships a font means the one it ships (src/fonts.js).
-      for (const name of familyList(family)) {
-        const faces = this._registered.get(name.toLowerCase());
-        if (!faces?.length) continue;
-        let best = null;
-        let bestCost = Infinity;
-        for (const face of faces) {
-          const cost =
-            Math.abs(face.weight - weight) +
-            (face.italic === italic ? 0 : 1000);
-          if (cost < bestCost) {
-            bestCost = cost;
-            best = face;
+      const names = familyList(family);
+      const scaleOpt = this._scale === 1 ? null : { scale: this._scale };
+      // The first family in the list that resolves wins, as in CSS and in
+      // ntk's FontManager.match: a face the app loaded answers for its
+      // family (an app that ships a font means the one it ships,
+      // src/fonts.js), and a name in front of it that CoreText resolves —
+      // `'Menlo, Icons'` — is taken before it. The walk is only needed when
+      // the list names a loaded family; otherwise one matchFont over the
+      // whole list is the same answer.
+      if (names.some((name) => this._registered.has(name.toLowerCase()))) {
+        for (const name of names) {
+          const faces = this._registered.get(name.toLowerCase());
+          if (faces?.length) {
+            handle = this._native.cgFontWithSize(
+              nearestFace(faces, weight, italic).cg,
+              size,
+              ...this._scaleArgs,
+            );
+            break;
           }
+          handle = this._systemFamily(name, size, weight, italic, scaleOpt);
+          if (handle) break;
         }
-        handle = this._native.cgFontWithSize(best.cg, size, ...this._scaleArgs);
-        break;
       }
       handle ??= this._native.matchFont({
-        families: familyList(family),
+        families: names,
         size,
         weight,
         italic,
-        ...(this._scale === 1 ? null : { scale: this._scale }),
+        ...scaleOpt,
       });
       this._fonts.set(key, handle);
     }
     return handle;
+  }
+
+  /**
+   * `name` as CoreText resolves it on its own, or null when it does not.
+   * matchFont never answers null — a list nobody resolves falls back to the
+   * system face — so "resolved" is read back the way the bridge decides it
+   * for a named family: the face it found has that family or PostScript
+   * name. A generic name always resolves.
+   */
+  _systemFamily(name, size, weight, italic, scaleOpt) {
+    const handle = this._native.matchFont({
+      families: [name],
+      size,
+      weight,
+      italic,
+      ...scaleOpt,
+    });
+    if (GENERIC_FAMILIES.has(name.toLowerCase())) return handle;
+    const m = this._native.fontMetrics(handle);
+    const lower = name.toLowerCase();
+    return (m.familyName ?? '').toLowerCase() === lower ||
+      (m.postScriptName ?? '').toLowerCase() === lower
+      ? handle
+      : null;
   }
 
   /**

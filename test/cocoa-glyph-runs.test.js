@@ -41,8 +41,12 @@ function fakeNative() {
   };
   const native = {
     calls,
+    // the real bridge's contract: the first family that resolves, a name
+    // that does not (here, one starting "Missing") skipped, and the system
+    // face when none does
     matchFont({ families, size, weight, italic }) {
-      const family = families[0];
+      const family =
+        families.find((name) => !name.startsWith('Missing')) ?? 'System';
       return handleFor(`${family}|${weight}|${italic}|${size}`, {
         ps: `${family}-${weight}${italic ? 'Italic' : ''}`,
         family,
@@ -323,8 +327,10 @@ test('a face the app loaded is consulted before the cascade by a family list tha
   fonts.load(Buffer.from([0, 1, 0, 0, 0, 0]));
   const loaded = fonts.fallbackFor(0x2500, 'Menlo, Loaded');
   assert.ok(loaded instanceof CocoaFace);
-  // the match itself (`_font` takes a loaded family wherever the list
-  // names it), or the loaded face it borrowed from: the same face either way
+  // the match is Menlo, named first and installed (`_font` takes the first
+  // family that resolves); Menlo lacks U+2500, so it is borrowed from the
+  // loaded face the list names after it
+  assert.equal(fonts.match('Menlo, Loaded').familyName, 'Menlo');
   assert.equal(loaded.familyName, 'Loaded');
   assert.equal(loaded.glyphIdFor(0x2500), 7);
   assert.strictEqual(fonts.fallbackFor(0x2500, 'Menlo, Loaded'), loaded);
@@ -342,6 +348,21 @@ test('a face the app loaded lends nothing to a family list that leaves it out', 
   fonts.load(Buffer.from([0, 1, 0, 0, 0, 0]));
   assert.equal(fonts.fallbackFor(0x2500, 'Menlo').familyName, 'Fallback');
   assert.equal(fonts.fallbackFor(0x2500).familyName, 'Fallback');
+});
+
+test('the first family in the list that resolves wins, a loaded one or a system one', () => {
+  const fonts = new CocoaFontManager(fakeNative());
+  fonts.load(Buffer.from([0, 1, 0, 0, 0, 0]));
+  // Menlo is installed and named first: it wins over the loaded family
+  // behind it, as ntk's FontManager.match has it on X11
+  assert.equal(fonts.match('Menlo, Loaded').familyName, 'Menlo');
+  // a name in front that resolves to nothing gives the loaded family its turn
+  assert.equal(fonts.match('Missing, Loaded').familyName, 'Loaded');
+  assert.equal(fonts.match('Missing, Loaded')._handle(14).key, 'cg:Loaded@14');
+  // a generic name always resolves, so a loaded family after one is unreached
+  assert.equal(fonts.match('sans-serif, Loaded').familyName, 'sans-serif');
+  // and a list nobody resolves is the system face, loaded family or not
+  assert.equal(fonts.match('Missing').familyName, 'System');
 });
 
 // --- the context --------------------------------------------------------------
