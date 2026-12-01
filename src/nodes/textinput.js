@@ -34,6 +34,7 @@ import { installMethods } from './install.js';
 import { TextInputSelection } from './fieldselection.js';
 import { Node } from './node.js';
 import { TextInputPreedit } from './preedit.js';
+import { cutLine, overflowMark } from './fieldoverflow.js';
 import { rangeBands } from './text.js';
 import { TextInputKeys } from './textkeys.js';
 
@@ -1062,6 +1063,34 @@ export class TextInputNode extends Node {
     }
   }
 
+  /**
+   * `textOverflow`: the line drawn cut to end in its mark where it is wider
+   * than the box — but only while the field is not being edited. A field
+   * someone is typing in shows what they type, and scrolls to the caret
+   * instead, as a browser's does; an unfocused one shows the start of its
+   * value (`paintContent`), which is the end the mark stands for.
+   *
+   * The placeholder is cut the same way: it is what the field shows.
+   */
+  _cutLayout(layout, shown, style, color, content) {
+    const mark = overflowMark(this.style.textOverflow);
+    if (mark === null || this._focused || layout.width <= content.width) {
+      return layout;
+    }
+    const fonts = this.app.fonts;
+    const direction = this.direction;
+    const lay = (text) =>
+      fonts.layout([{ text, ...style, color }], style, { direction });
+    const key = `${shown}|${mark}|${content.width}|${color}|${direction}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.letterSpacing}|${JSON.stringify(style.features ?? null)}`;
+    if (this._cutKey !== key) {
+      this._cutKey = key;
+      this._cut = lay(
+        cutLine(shown, mark, content.width, (text) => lay(text).width),
+      );
+    }
+    return this._cut;
+  }
+
   paintContent(ctx) {
     const fonts = this.app?.fonts;
     if (!fonts) return;
@@ -1079,9 +1108,15 @@ export class TextInputNode extends Node {
     // content, so it is laid out and placed at the field's own direction —
     // an English hint in an Arabic form starts at the right-hand edge with
     // everything else in the window.
-    const layout = fonts.layout([{ text: shown, ...style, color }], style, {
-      direction: this.direction,
-    });
+    const layout = this._cutLayout(
+      fonts.layout([{ text: shown, ...style, color }], style, {
+        direction: this.direction,
+      }),
+      shown,
+      style,
+      color,
+      content,
+    );
     const { textY, markY, markHeight } = this._lineMetrics(
       layout,
       content,

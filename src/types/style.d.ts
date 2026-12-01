@@ -481,8 +481,10 @@ export type TextBoxTrim = 'none' | 'cap-alphabetic';
 export type TextWrap = 'wrap' | 'nowrap';
 
 /** CSS's `text-overflow`: what the end of a `<text>` that did not fit looks
- *  like. `'clip'` slices it mid-glyph, `'ellipsis'` ends it in a `…`. */
-export type TextOverflow = 'clip' | 'ellipsis';
+ *  like. `'clip'` slices it mid-glyph, `'ellipsis'` ends it in a `…`. A
+ *  string in quotes, `'"[...]"'`, ends a `<textinput>`'s or a
+ *  `<textarea>`'s line in that string; a `<text>` clips it. */
+export type TextOverflow = 'clip' | 'ellipsis' | `"${string}"` | `'${string}'`;
 
 export type TextRendering =
   'auto' | 'optimizeSpeed' | 'optimizeLegibility' | 'geometricPrecision';
