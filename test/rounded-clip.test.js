@@ -7,9 +7,9 @@
 // it left the fast paths for composites through the mask, to decide a few
 // pixels in each corner. What is held here:
 //
-//   * the corners come out as the clip drew them — exactly, everywhere but
-//     the ring of pixels the arc shades partly, where the children are now
-//     clipped as one layer rather than drawing by drawing;
+//   * the corners come out as the clip drew them — to a level of rounding,
+//     everywhere but the ring of pixels the arc shades partly, where the
+//     children are now clipped as one layer rather than drawing by drawing;
 //   * a pass over any part of the box leaves exactly what a full repaint
 //     does, the damage model's own invariant;
 //   * the drawing under the outline keeps the fast paths — no rounded card
@@ -248,8 +248,18 @@ function arcDistance(px, py, box, radius) {
   return Math.abs(Math.hypot(px + 0.5 - cx, py + 0.5 - cy) - r);
 }
 
+/** How far a pixel off the rings may differ: one level, the rounding of the
+ *  two composite routes. Under the outline's clip a glyph run is composited
+ *  through a mask, and under the kept corners through a rectangle; the two
+ *  can round one coverage value apart. Since ntk 8.30.2 moves a glyph's
+ *  raster up so the ascender lands on a whole pixel (`Font#gridShift`), one
+ *  pixel inside "Corner", over the translucent veil, rounds 152 one way and
+ *  153 the other. A corner left unrestored is off by far more. */
+const ROUNDING = 1;
+
 /** Compare two readbacks: the worst difference on the rings of the rounded
- *  boxes in `outlines`, and every pixel off them that differs at all. */
+ *  boxes in `outlines`, and every pixel off them that differs by more than
+ *  rounding. */
 function compareOutline(a, b, outlines) {
   let ring = 0;
   const off = [];
@@ -263,7 +273,7 @@ function compareOutline(a, b, outlines) {
       ({ box, radius }) => arcDistance(px, py, box, radius) <= 1.5,
     );
     if (near) ring = Math.max(ring, d);
-    else off.push(`${px},${py}:${d}`);
+    else if (d > ROUNDING) off.push(`${px},${py}:${d}`);
   }
   return { ring, off };
 }
@@ -289,7 +299,7 @@ for (const scene of SCENES) {
     assert.deepEqual(
       off,
       [],
-      'pixels away from the arc must be exactly what the clip drew',
+      'pixels away from the arc must be what the clip drew, to a level of rounding',
     );
     // On the ring the clip shaded every drawing by the arc's coverage, and
     // a kept corner shades what they drew together once: the same where one

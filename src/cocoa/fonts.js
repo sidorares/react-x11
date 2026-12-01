@@ -568,6 +568,9 @@ export class CocoaFace {
     this._sized = new Map(); // size -> handle
     this._covers = new Map(); // code point -> face that covers it | null
     this._names = null;
+    // the family list a face from `match()` was asked for: which loaded
+    // faces it may borrow from (`_fallbackFrom`); none for any other face
+    this._family = null;
   }
 
   _handle(size) {
@@ -701,12 +704,12 @@ export class CocoaFace {
   /**
    * A face that covers `codepoint` when this one does not — this face
    * itself when it does, `null` when nothing on the system does. Faces the
-   * app loaded first, then CoreText's cascade off this face
-   * (`fontFallbackFor`). Cached per code point.
+   * app loaded that this face's family list names first, then CoreText's
+   * cascade off this face (`fontFallbackFor`). Cached per code point.
    */
   _coverFor(codepoint) {
     if (this._covers.has(codepoint)) return this._covers.get(codepoint);
-    const found = this._manager._fallbackFrom(this, codepoint);
+    const found = this._manager._fallbackFrom(this, codepoint, this._family);
     this._covers.set(codepoint, found);
     return found;
   }
@@ -836,8 +839,9 @@ export class CocoaFontManager {
     this._typesetterUnits = 0;
   }
 
-  /** A face the app loaded joins every fallback chain: what the faces that
-   *  outlive `_faces.clear()` remembered about coverage is stale. */
+  /** A face the app loaded joins the fallback of every family list that
+   *  names it: what the faces that outlive `_faces.clear()` remembered about
+   *  coverage is stale. */
   _forgetCovers() {
     for (const face of this._faceByPs.values()) face._covers.clear();
     for (const faces of this._registered.values()) {
@@ -1124,6 +1128,7 @@ export class CocoaFontManager {
       face = new CocoaFace(this, key, (size) =>
         this._font(family, w, italic, size),
       );
+      face._family = family;
       this._faces.set(key, face);
     }
     return face;
@@ -1132,8 +1137,10 @@ export class CocoaFontManager {
   /**
    * A face that covers `codepoint` when the one for `family` does not, or
    * `null` when nothing on the system does — ntk's
-   * `FontManager.fallbackFor`, in its order: faces the app loaded first (an
-   * app that ships a font means the one it ships), then CoreText's cascade
+   * `FontManager.fallbackFor`, in its order: faces the app loaded that
+   * `family` names first, in the list's order (an app that ships a font
+   * means the one it ships, and `'Inter, Icons'` borrows from a loaded
+   * `Icons`), then CoreText's cascade
    * off the matched face (`CTFontCreateForString`), the same substitution
    * `layout()` gets from the typesetter. Cached per family, weight, style
    * and code point; the matched face itself when it already covers the
@@ -1146,10 +1153,17 @@ export class CocoaFontManager {
     return this.match(family, opts)._coverFor(codepoint);
   }
 
-  /** `fallbackFor` from a face rather than a family — see `_coverFor`. */
-  _fallbackFrom(base, codepoint) {
+  /** `fallbackFor` from a face rather than a family — see `_coverFor`.
+   *  A loaded face lends only to a family list that names it, the rule
+   *  ntk's FontManager has had since 8.29.2 (ntk#571): one consulted for
+   *  every list let a face one document loaded draw the next one's
+   *  characters, and the application's own. */
+  _fallbackFrom(base, codepoint, family = null) {
     let found = null;
-    for (const faces of this._registered.values()) {
+    const named = family === null ? [] : familyList(family);
+    for (const name of named) {
+      const faces = this._registered.get(String(name).toLowerCase());
+      if (!faces) continue;
       for (const reg of faces) {
         const face = this._registeredFace(reg);
         if (face.glyphIdFor(codepoint) !== null) {

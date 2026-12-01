@@ -151,11 +151,15 @@ describe('loadFont', () => {
     assert.equal(family, 'KaTeX_Main');
     assert.strictEqual(app.fonts.match(family), font);
     assert.strictEqual(
-      app.fonts.fallbackFor(LETTER, 'sans-serif'),
+      app.fonts.fallbackFor(LETTER, `sans-serif, ${family}`),
       font,
-      'a registered face is in the fallback chain, which is what openFont ' +
-        'deliberately is not',
+      'a registered face lends its glyphs to text whose family list names ' +
+        'it, which is what openFont deliberately does not',
     );
+    // ...and only to that text: since ntk 8.29.2 (ntk#571) a face lends
+    // nothing to a family list that leaves it out, so a face loaded for one
+    // document does not draw the characters of the next
+    assert.equal(app.fonts.fallbackFor(LETTER, 'sans-serif'), null);
   });
 
   test('several faces of one family keep that family', () => {
