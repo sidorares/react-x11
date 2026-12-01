@@ -195,10 +195,10 @@ function claim(st, key, base, face, verbatim) {
  * (the first otherwise).
  *
  * **Nothing about the app changes.** The face is not registered, so it is
- * not a candidate for any `fontFamily` — and, the part that is easy to miss,
- * it does not join the fallback chain either, which is what stops a font
- * browser from changing the glyphs its own UI falls back to. {@link loadFont}
- * is the call for when the point is to draw with it.
+ * not a candidate for any `fontFamily`, and no text falls back to it —
+ * which is what stops a font browser from changing the glyphs its own UI
+ * falls back to. {@link loadFont} is the call for when the point is to draw
+ * with it.
  *
  * The file is read once per app: the face is cached in the connection's font
  * manager, so opening it again — every render, every repaint — hands back
@@ -252,11 +252,12 @@ export function openFont(app, source, opts = {}) {
  * `style` override what the file says about itself; `postscriptName` picks a
  * face out of a `.ttc`.
  *
- * Registering also puts the face in the fallback chain, ahead of the system
- * fonts: text in some other family that has no glyph for a character borrows
- * it from here before fontconfig is asked. That is what an app shipping a
- * symbol or icon face wants, and {@link openFont} is the call for when it is
- * not.
+ * Registering also lets the face lend glyphs, ahead of the system fonts, to
+ * text whose family list names it: `fontFamily: 'Inter, Icons'` borrows a
+ * character Inter lacks from a registered `Icons` before fontconfig is asked.
+ * That is what an app shipping a symbol or icon face wants. Text that does
+ * not name the face never borrows from it, so a face one
+ * document loaded does not draw the characters of the next.
  *
  * Idempotent per app and file: calling it again returns the same handle and
  * registers nothing twice.

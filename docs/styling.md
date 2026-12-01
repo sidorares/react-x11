@@ -945,11 +945,13 @@ font.hasGlyph(0x20b8); // is the tenge sign in this face?
 
 The difference from `loadFont` is worth knowing before a font browser picks
 one over the other. Registering a face does not only make a `fontFamily`
-resolve to it: every registered font is consulted, ahead of the system
-fonts, for **any codepoint the current face is missing**. That is exactly
-what an app shipping a symbol or icon face wants, and exactly what an app
-that is merely _previewing_ files does not — it would quietly change which
-face draws the bullets and the curly quotes in its own UI.
+resolve to it: text whose family list **names** it borrows from it, ahead of
+the system fonts, for any codepoint the face before it is missing —
+`fontFamily: 'Inter, Icons'` takes a glyph Inter lacks from a registered
+`Icons`, the way CSS does. That is what an app shipping a symbol or icon face
+wants. Text that does not name it never borrows from it, so a face one
+document loaded does not draw the characters of the next. An opened face
+lends to nothing, since no family list can name it.
 
 Both verbs read a given file once per connection, however often they are
 called: `useFont` in a component that re-renders sixty times a second parses

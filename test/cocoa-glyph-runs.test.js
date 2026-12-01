@@ -316,19 +316,32 @@ test('a fallback face answers at every size as itself, through fontWithSize', ()
   assert.equal(box.metrics(10).lineHeight, 11);
 });
 
-test('a face the app loaded is consulted before the cascade, and loading forgets what was cached', () => {
+test('a face the app loaded is consulted before the cascade by a family list that names it, and loading forgets what was cached', () => {
   const fonts = new CocoaFontManager(fakeNative());
-  const before = fonts.fallbackFor(0x2500, 'Menlo');
+  const before = fonts.fallbackFor(0x2500, 'Menlo, Loaded');
   assert.equal(before.familyName, 'Fallback');
   fonts.load(Buffer.from([0, 1, 0, 0, 0, 0]));
-  const loaded = fonts.fallbackFor(0x2500, 'Menlo');
+  const loaded = fonts.fallbackFor(0x2500, 'Menlo, Loaded');
   assert.ok(loaded instanceof CocoaFace);
+  // the match itself (`_font` takes a loaded family wherever the list
+  // names it), or the loaded face it borrowed from: the same face either way
   assert.equal(loaded.familyName, 'Loaded');
-  assert.equal(loaded.key, 'registered:Loaded-Regular');
   assert.equal(loaded.glyphIdFor(0x2500), 7);
-  assert.strictEqual(fonts.fallbackFor(0x2500, 'Menlo'), loaded);
+  assert.strictEqual(fonts.fallbackFor(0x2500, 'Menlo, Loaded'), loaded);
   // what the loaded face lacks still goes to the cascade
-  assert.equal(fonts.fallbackFor(0x2501, 'Menlo').familyName, 'Fallback');
+  assert.equal(
+    fonts.fallbackFor(0x2501, 'Menlo, Loaded').familyName,
+    'Fallback',
+  );
+});
+
+test('a face the app loaded lends nothing to a family list that leaves it out', () => {
+  // ntk's rule since 8.29.2 (ntk#571): a face one document loaded must not
+  // draw the characters of the next, nor the application's own
+  const fonts = new CocoaFontManager(fakeNative());
+  fonts.load(Buffer.from([0, 1, 0, 0, 0, 0]));
+  assert.equal(fonts.fallbackFor(0x2500, 'Menlo').familyName, 'Fallback');
+  assert.equal(fonts.fallbackFor(0x2500).familyName, 'Fallback');
 });
 
 // --- the context --------------------------------------------------------------
