@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.0](https://github.com/sidorares/react-x11/compare/v3.4.0...v3.5.0) (2026-12-02)
+
+
+### Features
+
+* invalidateMeasure takes claim: false, so an element can say what changed, and a rect claimed in the layout pass lands where the node did ([#1075](https://github.com/sidorares/react-x11/issues/1075)) ([788ad4c](https://github.com/sidorares/react-x11/commit/788ad4c81a640f93212e6968ec184ba91cfab61a))
+
 ## [3.4.0](https://github.com/sidorares/react-x11/compare/v3.3.0...v3.4.0) (2026-12-01)
 
 
