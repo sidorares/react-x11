@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.6.0](https://github.com/sidorares/react-x11/compare/v3.5.0...v3.6.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** react-x11 dev compiles TypeScript, and --devtools opens React DevTools ([#1078](https://github.com/sidorares/react-x11/issues/1078)) ([562db59](https://github.com/sidorares/react-x11/commit/562db596b58cd060a35d1af88bb33761c4d4a45b))
+
 ## [3.5.0](https://github.com/sidorares/react-x11/compare/v3.4.0...v3.5.0) (2026-12-02)
 
 
