@@ -216,9 +216,13 @@ test(
       [process.execPath, '-e', script],
       process.env,
     );
+    // The launcher unrefs the pipe, as it should — nothing it starts may
+    // hold the app's process up — so the test holds the loop open itself
+    // while it waits. Node 24 happened to keep it alive; 20 and 22 do not.
+    const awake = setInterval(() => {}, 50);
     const grandchild = await new Promise((resolve) =>
       child.stderr.once('data', (chunk) => resolve(Number(String(chunk)))),
-    );
+    ).finally(() => clearInterval(awake));
     const alive = (pid) => {
       try {
         process.kill(pid, 0);
