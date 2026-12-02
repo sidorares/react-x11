@@ -138,6 +138,10 @@ that have not been built, and say so at the top.
 - [architecture/accessibility.md](architecture/accessibility.md) — the
   AT-SPI2 bridge with no mirror tree: what it exposes, the event pipeline,
   and the alternatives that lost.
+- [architecture/macos-accessibility.md](architecture/macos-accessibility.md)
+  — the Cocoa backend's `NSAccessibility` bridge: why it is a pushed mirror
+  answered on the main thread, the wire between JS and `@windowkit/appkit`,
+  the role table, and the slices. Proposed; nothing here is built.
 - [architecture/protocol-efficiency.md](architecture/protocol-efficiency.md)
   — a request-by-request audit of one hovered checkbox, across react-x11,
   ntk and node-x11, and the fixes it produced.
