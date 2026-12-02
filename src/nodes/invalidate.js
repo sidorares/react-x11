@@ -13,7 +13,13 @@ import {
   addDamageRect,
   damageToPaint,
 } from './damage.js';
-import { insetRect, unionRect, rectsBounds, rectsOverlap } from './rects.js';
+import {
+  insetRect,
+  intersectRects,
+  unionRect,
+  rectsBounds,
+  rectsOverlap,
+} from './rects.js';
 import { BLIT_POISONED } from './scrollblit.js';
 import { DEV } from './util.js';
 import { markScrollPath } from './layout.js';
@@ -365,6 +371,31 @@ export class WindowInvalidate {
       }
       (this._frameReasons ??= new Set()).add(reason);
     }
+    // A rect an element claims while the layout pass runs — from
+    // `measureContent`, which is where an element that re-measured with
+    // `invalidateMeasure(reason, { claim: false })` learns what changed — is
+    // this frame's, but the pass has not placed anything yet: the rect is
+    // in the coordinates of where the node was, and the pass may move it.
+    // So it waits for the walk and is claimed where the node landed
+    // (`_settlePassClaims`, issue #1074).
+    if (
+      this._passClaims !== null &&
+      !layoutChanged &&
+      damage &&
+      damage !== NO_DAMAGE &&
+      !damage.kind &&
+      source &&
+      source !== this
+    ) {
+      this._passClaims.push({
+        node: source,
+        rect: damage,
+        x: source.abs?.x ?? 0,
+        y: source.abs?.y ?? 0,
+      });
+      this.needsPaint = true;
+      return;
+    }
     // A retained presenter keeps a per-node diff instead of damage rects,
     // and this is the one channel every change already announces itself on
     // (design/macos.md §"One renderer, two presenters"). Feature-detected: an
@@ -602,6 +633,51 @@ export class WindowInvalidate {
     }
     if (reach !== WINDOW_ONLY) this._addPaneDamage(rect);
     return windowTook;
+  }
+
+  /**
+   * The rects elements claimed during the layout pass (`invalidate` holds
+   * them in `_passClaims` while the frame's layout step runs), claimed now that the walk
+   * has placed everything: each moved by as much as its node moved, so
+   * that a claim written against the box the node had before the pass
+   * names the pixels it draws at after it. Then the way every claim after
+   * layout goes — clipped to a blitting viewport above the node and filed
+   * in its ledger, to the lists that paint the node — because the pass is
+   * over and the claim names where its content landed.
+   *
+   * Called by the frame after the walk and the placements, before the
+   * damage is taken: what an element claimed while being measured is
+   * painted in the frame that measured it (issue #1074).
+   */
+  _settlePassClaims(claims) {
+    if (claims === null || claims.length === 0) return;
+    const cap = this._damageRectCap();
+    for (const { node, rect, x, y } of claims) {
+      if (node.destroyed || node.root !== this) continue;
+      const dx = (node.abs?.x ?? 0) - x;
+      const dy = (node.abs?.y ?? 0) - y;
+      let claim =
+        dx === 0 && dy === 0
+          ? rect
+          : {
+              x: rect.x + dx,
+              y: rect.y + dy,
+              width: rect.width,
+              height: rect.height,
+            };
+      // A retained presenter hears of it as of any rect claim, and one
+      // that takes it owes the bitmap nothing (see `invalidate`)
+      if (this.window?.noteInvalidate?.(claim, false, null) === true) continue;
+      const sv = node._blitViewport();
+      if (sv) {
+        claim = intersectRects(claim, sv.paintBounds());
+        if (!claim) continue;
+        if (!sv._recordBlitClaim(claim)) sv._pendingBlitFrom = BLIT_POISONED;
+      }
+      claim = node._clippedByAncestors(claim);
+      if (!claim) continue;
+      this._claimLayoutMove(claim, node, cap);
+    }
   }
 
   /** One rect more for the panes, unless they repaint whole already. */

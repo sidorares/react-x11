@@ -354,10 +354,11 @@ for content that does not reflow.
 It is a question about a hypothetical, asked several times per layout at
 sizes nothing will be drawn at:
 
-- **do not read `this.abs`** — it is last frame's;
-- **do not paint, invalidate, or set state** — cache expensive work (as
-  `<text>` memoizes its layout per width), but answer as a pure function of
-  content and constraints;
+- **do not read `this.abs`** for the answer — it is last frame's;
+- **do not paint, invalidate the element or a node, or set state** — cache
+  expensive work (as `<text>` memoizes its layout per width), but answer as
+  a pure function of content and constraints. The one exception is
+  claiming a **rect**, below;
 - **answer finite numbers** — `{ width: 0, height: 0 }` for content not yet
   arrived; anything else throws naming the element.
 
@@ -371,6 +372,32 @@ input it reads changes — a prop, arriving data, a loaded font — and the next
 frame asks again; nothing else knows your inputs. `reason` is from the
 diagnostics' closed set ([debugging.md](debugging.md#invalidation-reasons)),
 default `'measure'`.
+
+That repaints the whole element, before the pass and after it — the right
+answer for an element that cannot say what changed. One that draws a scene
+into its node usually can, and a whole repaint for a few glyphs that
+changed is its whole scene every frame. It passes `{ claim: false }`:
+
+```js
+this.invalidateMeasure('measure', { claim: false });
+
+measureContent(constraints) {
+  const { size, changed } = this.layOut(constraints); // changed: rects in abs
+  for (const rect of changed) this.invalidate(false, rect);
+  return size;
+}
+```
+
+The node is re-measured and the frame lays out as before, and if the pass
+moves or resizes the element's box, that is still claimed for it. Nothing
+else is: what changed inside the box is the element's to claim. A rect it
+claims from `measureContent` while the frame's layout pass runs is that
+frame's damage, and is written against `this.abs` as it stands when the
+claim is made — the box from before the pass. If the pass moves the
+element, the claim moves with it. Claims may also be made before the
+frame, from wherever the element learns of the change. Claiming too little
+leaves stale pixels, so a change the element cannot place is
+`invalidateMeasure()` without the option.
 
 #### Content with an aspect ratio
 

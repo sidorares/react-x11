@@ -294,6 +294,12 @@ class GaugeNode extends Node {
     const before = prev ?? this.props;
     super.applyProps(next, prev);
     if (next.ticks !== before.ticks) this.invalidateMeasure();
+    // …or re-measured with what changed claimed by the element (#1074)
+    if (next.label !== before.label) {
+      this.invalidateMeasure('measure', { claim: false });
+    }
+    // @ts-expect-error — `claim` is a boolean
+    this.invalidateMeasure('measure', { claim: 'no' });
   }
 }
 
