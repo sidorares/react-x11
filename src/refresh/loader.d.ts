@@ -5,7 +5,7 @@
  */
 
 export interface RefreshOptions {
-  /** File extensions treated as hot modules. Default: ['.jsx']. */
+  /** File extensions treated as hot modules. Default: ['.jsx', '.tsx', '.ts', '.mts'] — TypeScript is stripped, not checked. */
   extensions?: string[];
   /**
    * Keep additional modules out of the hot graph (identity that must

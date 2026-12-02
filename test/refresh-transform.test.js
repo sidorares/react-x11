@@ -43,8 +43,56 @@ describe('the transform', () => {
     const t = await createTransformer();
     assert.ok(t.matches('/a/app.jsx'));
     assert.ok(!t.matches('/a/store.js'));
+    assert.ok(!t.matches('/a/types.d.cts'));
     const custom = await createTransformer({ extensions: ['.jsx', '.hot.js'] });
     assert.ok(custom.matches('/a/store.hot.js'));
+  });
+
+  test('TypeScript: .tsx and .ts are hot, types are stripped, and a type export is not a value', async () => {
+    const t = await createTransformer();
+    for (const file of ['/a/app.tsx', '/a/util.ts', '/a/util.mts']) {
+      assert.ok(t.matches(file), file);
+    }
+    const { code } = t.transform(
+      `import React from 'react';
+import { Props, helper } from './types.ts';
+import type { Other } from './other.ts';
+export type Size = 'small' | 'large';
+export interface Thing { x: number }
+export type { Other };
+export default function App({ size }: { size: Size }): React.ReactNode {
+  const [n] = React.useState<number>(0);
+  const p: Props = helper(n as number);
+  return <box style={{ width: n }} />;
+}
+`,
+      '/a/app.tsx',
+    );
+    assert.match(code, /React\.createElement\("box"/);
+    assert.doesNotMatch(code, /: Size|<number>|as number|interface/);
+    // used only as a type: elided, so ./types.ts is not asked for it
+    assert.match(code, /import \{ helper \} from '\.\/types\.ts'/);
+    assert.doesNotMatch(code, /other\.ts/);
+    // the footer names values only — Size, Thing, Other would throw there
+    assert.match(
+      code,
+      /moduleReady\(import\.meta\.hot, import\.meta\.url, \{ "App": App \}\)/,
+    );
+
+    // .ts parses without JSX, as tsc does: this is a cast, not an element
+    const ts = t.transform(
+      'const a = <number>1;\nexport const B = a;\n',
+      '/a/b.ts',
+    );
+    assert.match(ts.code, /const a = 1;/);
+    // and a .tsx line stays the line it was, for stacks and click-to-component
+    const lines = code.split('\n');
+    const at = lines.findIndex((l) => l.includes('createElement'));
+    assert.strictEqual(
+      at - t.preludeLineCount + 1,
+      10,
+      'the return is line 10',
+    );
   });
 
   test('a user prelude is injected, one statement per line', async () => {

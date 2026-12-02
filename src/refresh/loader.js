@@ -6,7 +6,7 @@
 // Two module hook layers, both sync (module.registerHooks, Node >= 22.15):
 //
 //   1. a JSX + Fast Refresh loader — babel with the classic JSX transform
-//      plus react-refresh/babel, which instruments every component so edits
+//      (and the TypeScript one, for .ts/.tsx/.mts) plus react-refresh/babel, which instruments every component so edits
 //      update it *in place*, keeping its hook state. retainLines keeps the
 //      source's line structure, which the layer above depends on. The
 //      injected prelude provides the $RefreshReg$/$RefreshSig$ bindings the
@@ -27,6 +27,7 @@ import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { markHotReloadSession } from '../registry.js';
+import { HOT_EXTENSIONS, TS_DIALECTS } from './extensions.js';
 
 const RUNTIME_URL = new URL('./index.js', import.meta.url).href;
 const SRC_DIR = fileURLToPath(new URL('../', import.meta.url));
@@ -41,6 +42,10 @@ export const TOOLCHAIN = [
   {
     specifier: '@babel/plugin-transform-react-jsx',
     name: '@babel/plugin-transform-react-jsx',
+  },
+  {
+    specifier: '@babel/plugin-transform-typescript',
+    name: '@babel/plugin-transform-typescript',
   },
   { specifier: 'react-refresh/babel', name: 'react-refresh' },
   {
@@ -64,6 +69,10 @@ async function loadToolchain() {
     '@babel/plugin-transform-react-jsx',
     '@babel/plugin-transform-react-jsx',
   );
+  const tsTransform = await load(
+    '@babel/plugin-transform-typescript',
+    '@babel/plugin-transform-typescript',
+  );
   const refreshTransform = await load('react-refresh/babel', 'react-refresh');
   // Resolved rather than imported: importing it registers its hooks, which
   // has to wait until ours are in. Checked here all the same, so a missing
@@ -86,13 +95,14 @@ async function loadToolchain() {
   return {
     babel,
     jsxTransform: jsxTransform.default,
+    tsTransform: tsTransform.default,
     refreshTransform: refreshTransform.default,
   };
 }
 
 function validateOptions(babel, options) {
   const {
-    extensions = ['.jsx'],
+    extensions = HOT_EXTENSIONS,
     jsxRuntime = 'classic',
     prelude = [],
     ignore,
@@ -291,7 +301,10 @@ export async function createTransformer(options = {}) {
   return buildTransformer(toolchain, validateOptions(toolchain.babel, options));
 }
 
-function buildTransformer({ babel, jsxTransform, refreshTransform }, options) {
+function buildTransformer(
+  { babel, jsxTransform, tsTransform, refreshTransform },
+  options,
+) {
   const { extensions, prelude } = options;
 
   // One statement per line, `;`-joined — see the prelude constraint in
@@ -326,8 +339,8 @@ function buildTransformer({ babel, jsxTransform, refreshTransform }, options) {
         babelrc: false,
         configFile: false,
         plugins: [
-          // classic runtime only — see validateOptions for why
-          [jsxTransform, { runtime: 'classic' }],
+          // first: JSX and TypeScript become JavaScript
+          ...languageFor(filename, { jsxTransform, tsTransform }),
           [refreshTransform, { skipEnvCheck: true }],
           guardPlugin,
         ],
@@ -347,6 +360,27 @@ function buildTransformer({ babel, jsxTransform, refreshTransform }, options) {
       };
     },
   };
+}
+
+/**
+ * The passes that turn a file's dialect into JavaScript, by its extension the
+ * way tsc decides it: JSX for everything but `.ts`/`.mts`, which parse
+ * without it (the JSX syntax plugin would read `<T>value` as an element),
+ * and TypeScript stripped first, so that what the passes after it see is
+ * JavaScript — a type-only export left in would be named in the boundary
+ * footer and throw a ReferenceError there.
+ */
+function languageFor(filename, { jsxTransform, tsTransform }) {
+  const dialect = TS_DIALECTS.get(filename.slice(filename.lastIndexOf('.')));
+  // classic runtime only — see validateOptions for why
+  const jsx = [jsxTransform, { runtime: 'classic' }];
+  if (!dialect) return [jsx];
+  // Imports are elided by use, as tsc and esbuild elide them: a named import
+  // used only as a type goes, so `import { Props } from './types.ts'` does
+  // not ask the module for an export it never had at run time. A bare
+  // `import './x.ts'` is kept, side effects and all.
+  const ts = [tsTransform, dialect];
+  return dialect.isTSX ? [ts, jsx] : [ts];
 }
 
 const transformListeners = new Set();

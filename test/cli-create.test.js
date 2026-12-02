@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
+import { TOOLCHAIN } from '../src/refresh/loader.js';
 import React from 'react';
 import {
   CreateError,
@@ -59,12 +60,7 @@ test('writes an app named after its directory, on react-x11’s own versions', (
   assert.strictEqual(pkg.dependencies['react-x11'], `^${own.version}`);
   assert.strictEqual(pkg.dependencies.react, own.peerDependencies.react);
   // the hot-reload toolchain is there already, so `dev` does not stop to ask
-  for (const name of [
-    '@babel/core',
-    '@babel/plugin-transform-react-jsx',
-    'hot-module-replacement',
-    'react-refresh',
-  ]) {
+  for (const { name } of TOOLCHAIN) {
     assert.strictEqual(pkg.devDependencies[name], own.peerDependencies[name]);
   }
   assert.strictEqual(pkg.scripts.dev, 'react-x11 dev src/App.jsx');

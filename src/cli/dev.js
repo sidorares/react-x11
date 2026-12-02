@@ -51,6 +51,7 @@ import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { THEME_SCOPE } from '../nodes/kinds.js';
+import { HOT_EXTENSIONS } from '../refresh/extensions.js';
 
 const OWN_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const OWN_PACKAGE = JSON.parse(
@@ -78,15 +79,19 @@ export class DevError extends Error {
  * then lives as long as the app's connection does.
  *
  * `options.args` is what the app sees after its file in `process.argv`, as
- * under `node file.jsx …args`. `createRoot` and `log` are the seams the
- * tests replace: the root is made against their mock app, and what this
- * prints is what they read.
+ * under `node file.jsx …args`; `options.devtools` opens the React DevTools
+ * window (`--devtools`, ./devtools.js). `createRoot`, `log` and
+ * `openDevTools` are the seams the tests replace: the root is made against
+ * their mock app, what this prints is what they read, and no Electron
+ * starts.
  */
 export async function runDev(file, options = {}) {
   const {
     args = [],
+    devtools = false,
     createRoot = null,
     log = (line) => console.error(`react-x11 dev: ${line}`),
+    openDevTools = null,
   } = options;
 
   const path = resolve(file);
@@ -95,11 +100,17 @@ export async function runDev(file, options = {}) {
     throw new DevError(`${file}: no such file.`);
   }
   const ext = extname(path);
-  if (!['.jsx', '.js', '.mjs'].includes(ext)) {
+  if (!HOT_EXTENSIONS.includes(ext) && !['.js', '.mjs'].includes(ext)) {
     throw new DevError(
-      `${rel(path)}: the hot loader compiles .jsx files, and runs .js and ` +
-        `.mjs as Node does — ${ext || 'a file with no extension'} is ` +
-        'neither. TypeScript is not supported yet; rename the file to .jsx.',
+      `${rel(path)}: the hot loader compiles ${HOT_EXTENSIONS.join(', ')} ` +
+        `files, and runs .js and .mjs as Node does — ` +
+        `${ext || 'a file with no extension'} is neither.`,
+    );
+  }
+  if (devtools && process.env.REACT_X11_DEVTOOLS === '0') {
+    throw new DevError(
+      '--devtools opens React DevTools for the app to connect to, and ' +
+        'REACT_X11_DEVTOOLS=0 turns the connection off. Drop one of the two.',
     );
   }
   if (process.env.NODE_ENV === 'production') {
@@ -131,13 +142,16 @@ export async function runDev(file, options = {}) {
   }
 
   const projectDir = projectDirOf(dirname(path));
-  if ((await ensureToolchain({ projectDir, log })) === 'installed') {
+  if ((await ensureToolchain({ projectDir, log, devtools })) === 'installed') {
     restart();
     return null;
   }
 
   process.env.REACT_X11_CLICK_TO_COMPONENT ??= '1';
-  if (process.env.REACT_X11_DEVTOOLS === undefined) {
+  if (devtools) {
+    // ensureToolchain saw to react-devtools-core
+    process.env.REACT_X11_DEVTOOLS = '1';
+  } else if (process.env.REACT_X11_DEVTOOLS === undefined) {
     if (resolves('react-devtools-core')) {
       process.env.REACT_X11_DEVTOOLS = '1';
     } else {
@@ -146,6 +160,12 @@ export async function runDev(file, options = {}) {
   }
   if (envFlag(process.env.REACT_X11_DEVTOOLS)) {
     await (await import('../DevToolsIntegration.js')).prepare();
+  }
+  if (devtools) {
+    // Not awaited past the decision: Electron comes up while the app loads,
+    // and the backend's retry connects whichever is first.
+    const open = openDevTools ?? (await import('./devtools.js')).openDevTools;
+    await open({ projectDir, manager: packageManagerFor(projectDir), log });
   }
 
   // Before anything below loads: a module's source maps are read when it
@@ -169,7 +189,7 @@ export async function runDev(file, options = {}) {
   const appsBefore = liveApps().length;
   const mod = await import(pathToFileURL(path).href);
   const name = rel(path);
-  const compiled = ext === '.jsx';
+  const compiled = HOT_EXTENSIONS.includes(ext);
 
   // A module reloads in place only when everything it exports is a
   // component (src/refresh/index.js, `moduleReady`); otherwise the edit goes
@@ -182,7 +202,7 @@ export async function runDev(file, options = {}) {
   if (liveApps().length > appsBefore) {
     log(
       `${name} mounted a root of its own, so it runs as it is: saving the ` +
-        `.jsx modules it imports reloads them, and ${name} itself needs a ` +
+        `${HOT_EXTENSIONS.join('/')} modules it imports reloads them, and ${name} itself needs a ` +
         'restart.',
     );
     if (compiled && boundary) {
@@ -209,8 +229,9 @@ export async function runDev(file, options = {}) {
   }
   if (!compiled) {
     log(
-      `${name} is not compiled by the hot loader (it compiles .jsx files), ` +
-        'so saving it needs a restart; the .jsx modules it imports reload.',
+      `${name} is not compiled by the hot loader (it compiles ` +
+        `${HOT_EXTENSIONS.join(', ')} files), so saving it needs a restart; ` +
+        `the ${HOT_EXTENSIONS.join('/')} modules it imports reload.`,
     );
   } else if (!boundary) {
     const reasons = [];
@@ -549,8 +570,16 @@ function shellLine(argv) {
   return argv.map(quote).join(' ');
 }
 
+/** What `--devtools` adds to the toolchain: the backend the app connects
+ * with, which DevToolsIntegration.js imports. */
+const DEVTOOLS_BACKEND = {
+  specifier: 'react-devtools-core',
+  name: 'react-devtools-core',
+};
+
 /**
- * Make sure the hot-reload toolchain resolves from this copy of react-x11,
+ * Make sure the hot-reload toolchain (and, with `devtools`, the DevTools
+ * backend) resolves from this copy of react-x11,
  * which is where the loader imports it from. `'ready'` when it does,
  * `'installed'` when it was just installed (the caller restarts: a package
  * manager may have moved react-x11 itself to satisfy the new peers), and a
@@ -562,6 +591,7 @@ function shellLine(argv) {
 export async function ensureToolchain({
   projectDir,
   log,
+  devtools = false,
   resolveSpecifier = (specifier) => import.meta.resolve(specifier),
   interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY),
   ask = askOnTerminal,
@@ -574,7 +604,8 @@ export async function ensureToolchain({
     }).status,
 }) {
   const { TOOLCHAIN } = await import('../refresh/loader.js');
-  const missing = TOOLCHAIN.filter(({ specifier }) => {
+  const wanted = devtools ? [...TOOLCHAIN, DEVTOOLS_BACKEND] : TOOLCHAIN;
+  const missing = wanted.filter(({ specifier }) => {
     try {
       resolveSpecifier(specifier);
       return false;
@@ -591,11 +622,18 @@ export async function ensureToolchain({
   );
   const argv = installCommand(packageManagerFor(projectDir), packages);
   const line = shellLine(argv);
+  const forDevTools = missing.includes(DEVTOOLS_BACKEND);
+  const who =
+    missing.length === 1 && forDevTools
+      ? '--devtools needs'
+      : forDevTools
+        ? 'hot reload and --devtools need'
+        : 'hot reload needs';
   const what =
-    `hot reload needs ${missing.length === 1 ? 'a package' : 'packages'} ` +
+    `${who} ${missing.length === 1 ? 'a package' : 'packages'} ` +
     `this project does not have: ${missing.map((m) => m.name).join(', ')}. ` +
-    'They are optional peer dependencies of react-x11, so an app that never ' +
-    'hot-reloads does not ship them to its users.';
+    'They are optional peer dependencies of react-x11, development tools ' +
+    "the app's users never download.";
   if (!interactive) {
     throw new DevError(
       `${what} Install them as dev dependencies:\n\n  ${line}\n`,

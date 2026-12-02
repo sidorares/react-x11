@@ -116,6 +116,8 @@ export function appFiles({
       '@babel/core': peerDependencies['@babel/core'],
       '@babel/plugin-transform-react-jsx':
         peerDependencies['@babel/plugin-transform-react-jsx'],
+      '@babel/plugin-transform-typescript':
+        peerDependencies['@babel/plugin-transform-typescript'],
       'hot-module-replacement': peerDependencies['hot-module-replacement'],
       'react-refresh': peerDependencies['react-refresh'],
       tsx: devDependencies.tsx,

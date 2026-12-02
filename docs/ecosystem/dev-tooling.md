@@ -110,7 +110,7 @@ loader leaves to the app:
   constant beside its component run, but saving them reloads nothing. `dev`
   says so, and why, when it starts, instead of leaving the first save to
   find out.
-- **It asks before it installs the toolchain.** The four packages below are
+- **It asks before it installs the toolchain.** The five packages below are
   optional peer dependencies, so an app's users never download them. `dev`
   finds the missing ones, pins them to react-x11's ranges, and on a yes runs
   the project's package manager (from its lockfile, else the one that
@@ -121,6 +121,16 @@ loader leaves to the app:
   wherever `react-devtools-core` is installed. Where it is not, and a
   DevTools UI is listening when `dev` starts, `dev` prints the install
   command. `REACT_X11_DEVTOOLS=0` turns it off.
+- **`--devtools` opens React DevTools as well**, for the session:
+  `npx react-x11 dev --devtools app.tsx`. It uses a DevTools already
+  listening on `REACT_X11_DEVTOOLS_PORT` (8097) if there is one; otherwise
+  it runs the project's own `react-devtools`, or `npx react-devtools@<v>`
+  for the `react-devtools-core` version the app connects with (`pnpm dlx`
+  or `bunx` in projects using those) — an Electron app, about 100 MB on its
+  first run, which is why this is a flag and not the default. The window
+  it opened closes when the app ends. It asks to install
+  `react-devtools-core` where it is missing, and refuses
+  `REACT_X11_DEVTOOLS=0`, which would leave nothing to connect.
 - **It turns on [click-to-component](../click-to-component.md).**
   Alt+Click (Option+Click on macOS) an element and its JSX line opens in
   your editor. `REACT_X11_CLICK_TO_COMPONENT=0` turns it off.
@@ -147,8 +157,15 @@ loader leaves to the app:
 Stack lines point at the source's own lines (`dev` turns source maps on).
 Arguments after the file are the app's: `react-x11 dev app.jsx --size large`
 gives the app the `process.argv` that `node app.jsx --size large` would.
-`.jsx` files are compiled and hot; `.js` and `.mjs` run as Node runs them,
-and the `.jsx` modules they import are hot. TypeScript is not supported.
+`.jsx`, `.tsx`, `.ts` and `.mts` files are compiled and hot; `.js` and
+`.mjs` run as Node runs them, and the compiled modules they import are hot.
+
+TypeScript is **stripped, not checked**, by babel's TypeScript transform —
+run `tsc --noEmit` for the types. `.ts` and `.mts` parse without JSX, as tsc
+parses them. Imports name their file the way Node resolves them, extension
+and all (`import Row from './Row.tsx'`, with `allowImportingTsExtensions`
+in tsconfig.json); an import used only as a type is dropped, as tsc drops
+it, so it never asks a module for an export it does not have at run time.
 
 ### Under `--import` {#refresh-import}
 
@@ -193,7 +210,7 @@ module instead of `react-x11/refresh/register`:
 import { registerRefresh } from 'react-x11/refresh/loader';
 
 await registerRefresh({
-  extensions: ['.jsx'], // which files are hot modules
+  extensions: ['.jsx', '.tsx'], // hot modules; default .jsx .tsx .ts .mts
   ignore: (path) => path.includes('/stores/'), // identity that must survive
   prelude: ['globalThis.__TOOL__ = true'], // injected into every hot module
 });
@@ -217,11 +234,11 @@ onReload(({ urls, refreshed }) => {
 ```
 
 Node 22.15 or newer is required (for synchronous `module.registerHooks`),
-plus four optional peer dependencies, which `dev` offers to install and
+plus five optional peer dependencies, which `dev` offers to install and
 `--import` expects installed:
 
 ```sh
-npm install --save-dev @babel/core @babel/plugin-transform-react-jsx react-refresh hot-module-replacement
+npm install --save-dev @babel/core @babel/plugin-transform-react-jsx @babel/plugin-transform-typescript react-refresh hot-module-replacement
 ```
 
 `node_modules` and react-x11's own sources are outside the hot boundary,

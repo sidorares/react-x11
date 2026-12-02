@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // react-x11's command line, the `bin` of the package:
 //
-//   react-x11 dev <file> [args…]   hot reload with nothing to set up (./dev.js)
+//   react-x11 dev [--devtools] <file> [args…]
+//                                  hot reload with nothing to set up (./dev.js)
 //   react-x11 create <dir>         a new app (./create.js; also what
 //                                  `npm create react-x11` runs)
 //   react-x11 help                 the usage, then every REACT_X11_* variable
@@ -15,7 +16,7 @@ import { runCreate } from './create.js';
 import { DevError, runDev } from './dev.js';
 import { formatEnvironment } from './env.js';
 
-const USAGE = `Usage: react-x11 dev <file> [args…]
+const USAGE = `Usage: react-x11 dev [--devtools] <file> [args…]
        react-x11 create <dir> [--no-install]
        react-x11 help
 
@@ -27,11 +28,15 @@ Commands:
                  imports, updates the running app in place. Its default
                  export is mounted, inside a window of its own when it
                  renders none; a file that mounts its own root runs as it is.
-                 Arguments after the file are the app's.
+                 .jsx, .tsx, .ts and .mts files are compiled (TypeScript
+                 is stripped, not type-checked); .js and .mjs run as Node
+                 runs them. Arguments after the file are the app's.
                  Alt+Click (Option+Click on macOS) an element to open its
                  source; REACT_X11_CLICK_TO_COMPONENT=0 turns that off.
                  Connects to React DevTools (npx react-devtools) whenever
                  it runs; REACT_X11_DEVTOOLS=0 turns that off.
+  --devtools     With dev: open React DevTools too, unless one is running
+                 already, and close it when the app ends.
   help           Show this help, then every REACT_X11_* environment
                  variable the renderer reads, with what it does.
 
@@ -83,9 +88,10 @@ async function main([command, ...rest]) {
     process.stdout.write(USAGE);
     return 0;
   }
-  if (own.length > 0) {
+  const unknown = own.find((option) => option !== '--devtools');
+  if (unknown !== undefined) {
     process.stderr.write(
-      `react-x11 dev: no option ${own[0]} — options after the file are ` +
+      `react-x11 dev: no option ${unknown} — options after the file are ` +
         `the app's.\n\n${USAGE}`,
     );
     return 2;
@@ -94,7 +100,10 @@ async function main([command, ...rest]) {
     process.stderr.write(`react-x11 dev: which file?\n\n${USAGE}`);
     return 2;
   }
-  await runDev(rest[at], { args: rest.slice(at + 1) });
+  await runDev(rest[at], {
+    args: rest.slice(at + 1),
+    devtools: own.includes('--devtools'),
+  });
   return undefined;
 }
 

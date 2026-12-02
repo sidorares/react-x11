@@ -24,6 +24,8 @@ globalThis.devTree = () =>
 
 await runDev(process.argv[2], {
   args: process.argv.slice(3),
+  // the bin's --devtools, which the session sets through the environment
+  devtools: process.env.DEV_DEVTOOLS === '1',
   log: (line) => console.log(`DEV ${line}`),
   async createRoot(options) {
     const { createRoot } = await import('../../../src/index.js');

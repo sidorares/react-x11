@@ -118,7 +118,9 @@ export const ENVIRONMENT = [
       {
         name: 'REACT_X11_DEVTOOLS_PORT',
         value: '<port>',
-        text: 'The port React DevTools listens on. Default 8097.',
+        text:
+          'The port React DevTools listens on, and the one react-x11 dev ' +
+          '--devtools opens it on. Default 8097.',
       },
       {
         name: 'REACT_X11_DEVTOOLS_STATE',
