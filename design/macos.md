@@ -42,7 +42,8 @@ case on the default path.
 
 **Not built**, and honestly the interesting remainder: an `NSAccessibility`
 bridge over the a11y model (on Cocoa `createRoot()` leaves the AT-SPI bridge
-off and puts nothing in its place), IME through `NSTextInputClient`, a
+off and puts nothing in its place; the proposed design is
+[architecture/macos-accessibility.md](architecture/macos-accessibility.md)), IME through `NSTextInputClient`, a
 `'cocoa'` backend for `react-x11/test`, `transform` as a style property,
 and the `Primary` chord token. §"Open questions" is still live,
 and the name question (§Public API #8) was answered by inaction: the package
@@ -1287,7 +1288,7 @@ What it does not do yet, each noted where it lives:
 - IME and NSAccessibility, neither built yet: both are questions AppKit asks
   the view synchronously, and both take the answer the Windows design gives
   them — the caret rect and a copy of the accessibility tree, pushed ahead
-  to the UI thread.
+  to the UI thread ([architecture/macos-accessibility.md](architecture/macos-accessibility.md)).
 
 ### The order
 
