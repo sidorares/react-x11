@@ -4,7 +4,7 @@
 
 import { Yoga } from '../yoga.js';
 import { callHandler } from '../errors.js';
-import { DAMAGE_SLOP, layoutDiff } from './damage.js';
+import { DAMAGE_SLOP, NO_DAMAGE, layoutDiff } from './damage.js';
 import { radiusOf, resolveBorderWidths } from '../styles.js';
 import { insetRect, intersectRects, outerPixels, outside } from './rects.js';
 import { DEV } from './util.js';
@@ -190,8 +190,19 @@ export class NodeLayout {
    *
    * `reason` joins the closed set the diagnostics print (docs/debugging.md);
    * the default says the measurement itself moved.
+   *
+   * By default the element is claimed whole, before the pass and after it
+   * (`_invalidateLayout`): right for a leaf that cannot say what changed.
+   * `{ claim: false }` is for one that can — a scene element that knows
+   * which part of its drawing a change reached (issue #1074). The node is
+   * still marked dirty and the frame still lays out, and the layout diff
+   * still claims the node's own box if the pass moves or resizes it; but
+   * nothing else is claimed for it, and the element says what changed with
+   * `invalidate(false, rect)` — from `measureContent` in the pass, where
+   * those claims are this frame's and move with the node
+   * (`WindowInvalidate._settlePassClaims`), or from anywhere before it.
    */
-  invalidateMeasure(reason = 'measure') {
+  invalidateMeasure(reason = 'measure', options) {
     // Nothing to re-ask, and both halves matter: layout aborts the process
     // on a node that never had a measure function, and a destroyed node's
     // box has already been freed under it.
@@ -212,7 +223,15 @@ export class NodeLayout {
       return;
     }
     this.yoga.markDirty();
-    this._invalidateLayout(reason);
+    if (options?.claim === false) {
+      // A layout change that names no region: `needsLayout`, the floors'
+      // record of which node changed, and an enclosing pane's extent — and
+      // no rect, now or after the pass (WindowInvalidate.invalidate's
+      // NO_DAMAGE branch).
+      this.invalidate(true, NO_DAMAGE, reason);
+    } else {
+      this._invalidateLayout(reason);
+    }
   }
 
   absolutize(originX, originY) {

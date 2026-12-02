@@ -232,6 +232,152 @@ test('a measurement nobody invalidated is reused, cache and all', async () => {
   assert.strictEqual(dial.abs.width, 4 * TICK, 'the size did not');
 });
 
+// --- re-measuring where the element says what changed (#1074) ---------------
+
+/**
+ * A scene drawn into one node — the shape of `<Html>` in
+ * @react-x11/components: a change reaches a part of it, and the element
+ * knows which. `pending` is the part, relative to the box, that the next
+ * measurement claims, the way an element that laid the change out would.
+ */
+class SceneNode extends Node {
+  constructor(props, app) {
+    super('scene', props, app);
+    this.measured = 0;
+    this.pending = null;
+  }
+
+  measureContent() {
+    this.measured++;
+    if (this.pending) {
+      const { x, y, width, height } = this.pending;
+      this.pending = null;
+      this.invalidate(false, {
+        x: this.abs.x + x,
+        y: this.abs.y + y,
+        width,
+        height,
+      });
+    }
+    return { width: 200, height: 40 };
+  }
+
+  applyProps(next, prev) {
+    const before = prev ?? this.props;
+    super.applyProps(next, prev);
+    if (next.version !== before.version) {
+      this.pending = { x: 10, y: 5, width: 20, height: 10 };
+      this.invalidateMeasure('measure', { claim: false });
+    }
+  }
+}
+
+const sceneTree = (top, version) =>
+  h(
+    'window',
+    { title: 'measure', width: 400, height: 200 },
+    h('box', { style: { height: top } }),
+    h('scene', { version, style: { alignSelf: 'flex-start' } }),
+  );
+
+/** Run the frame the last change scheduled, now. */
+const frame = (root) => {
+  root._scheduled = false;
+  root.flush();
+};
+
+test('invalidateMeasure({ claim: false }) re-measures and claims only what the element claims', async () => {
+  register('scene', {
+    create: (p, a) => new SceneNode(p, a),
+    semanticNames: ['version'],
+  });
+  const { windowNode } = await mount(
+    { width: 400, height: 200 },
+    h('box', { style: { height: 30 } }),
+    h('scene', { style: { alignSelf: 'flex-start' } }),
+  );
+  const scene = found(windowNode, 'scene');
+  frame(windowNode);
+  const at = { ...scene.abs };
+  assert.deepStrictEqual([at.width, at.height], [200, 40]);
+
+  const asked = scene.measured;
+  scene.pending = { x: 10, y: 5, width: 20, height: 10 };
+  scene.invalidateMeasure('measure', { claim: false });
+  frame(windowNode);
+  assert.ok(scene.measured > asked, 'the frame asked the element again');
+  assert.deepStrictEqual(
+    windowNode._lastDamageRects,
+    [{ x: at.x + 10, y: at.y + 5, width: 20, height: 10 }],
+    'and painted what the element claimed from inside the pass, nothing more',
+  );
+
+  // The default, for contrast: the whole element, a slop pixel around it
+  scene.invalidateMeasure();
+  frame(windowNode);
+  const [whole] = windowNode._lastDamageRects;
+  assert.ok(
+    whole.x <= at.x &&
+      whole.y <= at.y &&
+      whole.x + whole.width >= at.x + at.width &&
+      whole.y + whole.height >= at.y + at.height,
+    `the default claims the element whole, got ${JSON.stringify(whole)}`,
+  );
+});
+
+test('with nothing claimed, a re-measure that changed nothing paints nothing', async () => {
+  register('scene', { create: (p, a) => new SceneNode(p, a) });
+  const { windowNode } = await mount(
+    { width: 400, height: 200 },
+    h('scene', { style: { alignSelf: 'flex-start' } }),
+  );
+  const scene = found(windowNode, 'scene');
+  frame(windowNode);
+  scene.invalidateMeasure('measure', { claim: false });
+  frame(windowNode);
+  assert.deepStrictEqual(windowNode._lastDamageRects, []);
+});
+
+test('a claim made in the pass moves with the node the pass moved', async () => {
+  // The claim is written against the box the element had when it was
+  // measured — the pass has placed nothing yet — so a node the same pass
+  // moves would have its claim land where it no longer draws.
+  register('scene', {
+    create: (p, a) => new SceneNode(p, a),
+    semanticNames: ['version'],
+  });
+  const { windowNode, rerender } = await mount(
+    { width: 400, height: 200 },
+    h('box', { style: { height: 30 } }),
+    h('scene', { version: 1, style: { alignSelf: 'flex-start' } }),
+  );
+  const scene = found(windowNode, 'scene');
+  const was = { ...scene.abs };
+
+  const claims = [];
+  const claimLayoutMove = windowNode._claimLayoutMove;
+  windowNode._claimLayoutMove = function (rect, node, cap) {
+    if (node === scene) claims.push({ ...rect });
+    return claimLayoutMove.call(this, rect, node, cap);
+  };
+  try {
+    await rerender(sceneTree(50, 2));
+  } finally {
+    windowNode._claimLayoutMove = claimLayoutMove;
+  }
+  assert.strictEqual(scene.abs.y, was.y + 20, 'the spacer pushed it down');
+  assert.ok(
+    claims.some(
+      (r) =>
+        r.x === scene.abs.x + 10 &&
+        r.y === scene.abs.y + 5 &&
+        r.width === 20 &&
+        r.height === 10,
+    ),
+    `the claim landed where the node did: ${JSON.stringify(claims)}`,
+  );
+});
+
 // --- the content floor (#248) ----------------------------------------------
 
 // **Stretched on purpose**, which is the case the seam exists for: the floor

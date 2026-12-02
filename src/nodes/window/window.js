@@ -264,6 +264,9 @@ export class WindowNode extends Scrollable(Node) {
     // arrangement is only measurable once layout has run (see
     // Node._childListChanged)
     this._reflowed = new Set();
+    // rects elements claim while the layout step runs, a list only then
+    // (WindowInvalidate._settlePassClaims)
+    this._passClaims = null;
     this.querySize = null;
     // The geometry we last asked the server for, and whether anything else
     // has since decided otherwise. Together they are the rule for `'auto'`:

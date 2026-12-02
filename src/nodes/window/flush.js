@@ -194,12 +194,19 @@ export class WindowFlush {
       // ledger's rect moves with the shift (issue #398).
       this._laidOut = true;
       this._resolveSizeQueries(width, height);
-      this._layoutStep(width, height);
-      // `@container` blocks are answered by the pass, not before it, and a
-      // changed answer is one more pass — before `absolutize`, so the layout
-      // diff below sees one arrangement against the last frame's
-      if (this._containerQueryNodes.size !== 0) {
-        this._settleContainerQueries(() => this._layoutStep(width, height));
+      // A rect an element claims from inside the pass is held until the
+      // walk below has placed it (`_settlePassClaims`, issue #1074)
+      const passClaims = (this._passClaims = []);
+      try {
+        this._layoutStep(width, height);
+        // `@container` blocks are answered by the pass, not before it, and a
+        // changed answer is one more pass — before `absolutize`, so the
+        // layout diff below sees one arrangement against the last frame's
+        if (this._containerQueryNodes.size !== 0) {
+          this._settleContainerQueries(() => this._layoutStep(width, height));
+        }
+      } finally {
+        this._passClaims = null;
       }
       this.abs = { x: 0, y: 0, width, height };
       this._placed = true;
@@ -285,6 +292,9 @@ export class WindowFlush {
         this._claimLayoutMove(after, node, this._damageRectCap());
       }
       this._reflowed.clear();
+      // …and what elements claimed while they were measured, where the walk
+      // put them
+      this._settlePassClaims(passClaims);
     } else if (this._reflowed.size) {
       for (const node of this._reflowed) node._reflowBefore = null;
       this._reflowed.clear();

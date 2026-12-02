@@ -902,8 +902,15 @@ export declare class Node {
   measureContent?(constraints: MeasureConstraints): MeasuredSize;
   /** The inputs to `measureContent` changed — a prop it reads, data that
    * arrived — so the next layout has to ask again. `reason` joins the closed
-   * set the diagnostics print. */
-  invalidateMeasure(reason?: string): void;
+   * set the diagnostics print.
+   *
+   * The element is repainted whole unless `claim` is `false`: then only a
+   * move or resize of its box is claimed for it, and what changed inside
+   * is the element's to claim with `invalidate(false, rect)` — from
+   * `measureContent` during the layout pass (in `this.abs` coordinates as
+   * they stand then; the claim follows the node if the pass moves it), or
+   * before the frame. */
+  invalidateMeasure(reason?: string, options?: { claim?: boolean }): void;
   /**
    * The element's own behaviour for a key, run **after** the application's
    * `onKeyDown` handlers and not at all if one of them called
