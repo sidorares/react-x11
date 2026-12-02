@@ -127,8 +127,10 @@
   "peerDependencies": {
     "@babel/core": "^8.0.0",
     "@babel/plugin-transform-react-jsx": "^8.0.0",
+    "@babel/plugin-transform-typescript": "^8.0.0",
     "hot-module-replacement": "^4.0.2",
     "react": "^19.3.0",
+    "react-devtools-core": "^8.0.0",
     "react-refresh": "^0.19.0"
   },
   "peerDependenciesMeta": {
@@ -138,7 +140,13 @@
     "@babel/plugin-transform-react-jsx": {
       "optional": true
     },
+    "@babel/plugin-transform-typescript": {
+      "optional": true
+    },
     "hot-module-replacement": {
+      "optional": true
+    },
+    "react-devtools-core": {
       "optional": true
     },
     "react-refresh": {
@@ -151,6 +159,7 @@
   "devDependencies": {
     "@babel/core": "^8.0.1",
     "@babel/plugin-transform-react-jsx": "^8.0.1",
+    "@babel/plugin-transform-typescript": "^8.1.4",
     "@eslint/js": "^9.32.0",
     "@fontsource/instrument-serif": "^5.3.0",
     "@fontsource/inter": "^5.3.0",

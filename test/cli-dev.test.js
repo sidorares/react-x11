@@ -475,6 +475,83 @@ test(
   },
 );
 
+test(
+  'a .tsx file importing a .ts module: types stripped, and saving it reloads in place',
+  { skip },
+  async () => {
+    const s = devSession(
+      {
+        'size.ts': `export type Size = 'small' | 'large';
+export const widthOf = (size: Size): number => (size === 'large' ? 120 : 60);
+`,
+        'app.tsx': component({
+          head: "import { widthOf, type Size } from './size.ts';",
+          declaration:
+            'export default function App({ size = "small" }: { size?: Size })',
+          body: '<box style={{ width: widthOf(size), height: 24 }} />',
+        }),
+      },
+      'app.tsx',
+    );
+    try {
+      const first = await s.next(RENDER('v1'), 'the first render');
+      assert.strictEqual(first[2], 'window(app.tsx — react-x11 dev)[box]');
+      // compiled, and a boundary: no "will not reload" or "needs a restart"
+      assert.doesNotMatch(s.stdout, /restart/);
+
+      await s.write(
+        'app.tsx',
+        component({
+          version: 'v2',
+          head: "import { widthOf, type Size } from './size.ts';",
+          declaration:
+            'export default function App({ size = "large" }: { size?: Size })',
+          body: '<box style={{ width: widthOf(size), height: 24 }} />',
+        }),
+      );
+      const second = await s.next(RENDER('v2'), 'the hot re-render');
+      assert.strictEqual(second[1], first[1], 'useState survives the reload');
+      assert.strictEqual(s.stderr, '');
+    } finally {
+      s.stop();
+    }
+  },
+);
+
+test(
+  '--devtools uses a React DevTools already listening, rather than opening a second',
+  { skip },
+  async () => {
+    const devtools = await fakeDevTools();
+    const s = devSession({ 'app.jsx': component() }, 'app.jsx', [], {
+      DEV_DEVTOOLS: '1',
+      REACT_X11_DEVTOOLS_PORT: String(devtools.port),
+    });
+    try {
+      await s.next(RENDER('v1'), 'the first render');
+      assert.match(
+        s.stdout,
+        new RegExp(
+          `DEV React DevTools is already listening on localhost:${devtools.port}; using it\\.`,
+        ),
+      );
+      assert.doesNotMatch(s.stdout, /opening React DevTools/);
+      assert.strictEqual(
+        await within(
+          devtools.connected.then(() => 'connected'),
+          10_000,
+          'none',
+        ),
+        'connected',
+      );
+      await devtools.waitFor('operations');
+    } finally {
+      s.stop();
+      await devtools.close();
+    }
+  },
+);
+
 /** Run the real bin, to completion. */
 function cli(args, { cwd = repo, env = {} } = {}) {
   const { status, stdout, stderr } = spawnSync(
@@ -492,7 +569,7 @@ function cli(args, { cwd = repo, env = {} } = {}) {
 test('the bin: usage, version and the arguments it refuses', () => {
   const bare = cli([]);
   assert.strictEqual(bare.status, 2);
-  assert.match(bare.stderr, /^Usage: react-x11 dev <file>/);
+  assert.match(bare.stderr, /^Usage: react-x11 dev \[--devtools\] <file>/);
 
   const help = cli(['dev', '--help']);
   assert.strictEqual(help.status, 0);
@@ -508,7 +585,7 @@ test('the bin: usage, version and the arguments it refuses', () => {
   assert.strictEqual(noFile.status, 2);
   assert.match(noFile.stderr, /which file\?/);
 
-  const option = cli(['dev', '--port', 'app.jsx']);
+  const option = cli(['dev', '--devtools', '--port', 'app.jsx']);
   assert.strictEqual(option.status, 2);
   assert.match(
     option.stderr,
@@ -529,12 +606,12 @@ test(
   () => {
     const dir = mkdtempSync(join(tmpdir(), 'react-x11-dev-'));
     try {
-      writeFileSync(join(dir, 'app.tsx'), 'export default () => null;\n');
-      const ts = cli(['dev', 'app.tsx'], { cwd: dir });
-      assert.strictEqual(ts.status, 1);
+      writeFileSync(join(dir, 'app.vue'), '<template></template>\n');
+      const vue = cli(['dev', 'app.vue'], { cwd: dir });
+      assert.strictEqual(vue.status, 1);
       assert.match(
-        ts.stderr,
-        /TypeScript is not supported yet; rename the file to \.jsx/,
+        vue.stderr,
+        /compiles \.jsx, \.tsx, \.ts, \.mts files, and runs \.js and \.mjs as Node does — \.vue is neither/,
       );
 
       // no react-x11 where the file is: an install line, not a resolve error
@@ -544,6 +621,15 @@ test(
       assert.match(
         outside.stderr,
         /app\.jsx cannot import react-x11[\s\S]*npm install react-x11 react/,
+      );
+
+      const off = cli(['dev', '--devtools', join(repo, 'examples/tasks.jsx')], {
+        env: { REACT_X11_DEVTOOLS: '0' },
+      });
+      assert.strictEqual(off.status, 1);
+      assert.match(
+        off.stderr,
+        /--devtools opens React DevTools[\s\S]*REACT_X11_DEVTOOLS=0 turns the connection off/,
       );
 
       const production = cli(['dev', join(repo, 'examples/tasks.jsx')], {

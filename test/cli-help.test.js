@@ -86,7 +86,7 @@ function cli(args, env = {}) {
 test('react-x11 help prints the usage, then every variable', () => {
   const { status, stdout } = cli(['help']);
   assert.equal(status, 0);
-  assert.match(stdout, /^Usage: react-x11 dev <file>/);
+  assert.match(stdout, /^Usage: react-x11 dev \[--devtools\] <file>/);
   assert.match(stdout, /\nEnvironment variables:\n/);
   for (const name of listed) assert.ok(stdout.includes(`  ${name}`), name);
   // a pipe gets no colour unless FORCE_COLOR asks for it
