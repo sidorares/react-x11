@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.7.2](https://github.com/sidorares/react-x11/compare/v3.7.1...v3.7.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **cocoa:** a layer given back comes down with the bitmap that draws it ([#1084](https://github.com/sidorares/react-x11/issues/1084)) ([e96b217](https://github.com/sidorares/react-x11/commit/e96b217e3fa8c8efce7d853a655f2e7c731c169e))
+* **cocoa:** a reach with no area covers no promoted node ([#1085](https://github.com/sidorares/react-x11/issues/1085)) ([2ec6dc1](https://github.com/sidorares/react-x11/commit/2ec6dc1877da6cb557e642a2dc9fb9b27d56149a))
+
 ## [3.7.1](https://github.com/sidorares/react-x11/compare/v3.7.0...v3.7.1) (2026-12-03)
 
 
