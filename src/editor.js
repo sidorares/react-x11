@@ -259,6 +259,96 @@ function fromCommand(value) {
 }
 
 /**
+ * Where `fn` is declared — `{ file, line, column }`, 1-based — or null.
+ * For an error with no frame of the app's own on its stack, which happens
+ * whenever React, not the app, is running when the throw comes: a component
+ * that returns a bare string is called and done before React makes the
+ * text it refuses. V8 knows where every function starts
+ * (`[[FunctionLocation]]`), and an in-process inspector session asks it
+ * synchronously; the script's URL comes from the `scriptParsed` replay that
+ * enabling the debugger sends, and the debugger goes straight off again.
+ * That replay costs a few ms in a large app, so this is for an error
+ * window, not a hot path. Null wherever any of it is missing — no
+ * inspector (another runtime), a native or bound function, a script with
+ * no file.
+ */
+export function functionLocation(fn) {
+  if (typeof fn !== 'function') return null;
+  // the window describes its error more than once (the log line, each
+  // render of the window), and the replay is the slow part
+  if (located.has(fn)) return located.get(fn);
+  const at = locate(fn);
+  located.set(fn, at);
+  return at;
+}
+const located = new WeakMap();
+
+function locate(fn) {
+  const inspector = process.getBuiltinModule?.('node:inspector');
+  if (!inspector?.Session) return null;
+  const session = new inspector.Session();
+  const key = `__reactX11Locate${Math.random().toString(36).slice(2)}`;
+  try {
+    session.connect();
+    globalThis[key] = fn;
+    let objectId = null;
+    session.post(
+      'Runtime.evaluate',
+      { expression: `globalThis[${JSON.stringify(key)}]` },
+      (err, reply) => {
+        objectId = reply?.result?.objectId ?? null;
+      },
+    );
+    if (!objectId) return null;
+    let at = null;
+    session.post(
+      'Runtime.getProperties',
+      { objectId, ownProperties: true },
+      (err, reply) => {
+        at =
+          reply?.internalProperties?.find(
+            (p) => p.name === '[[FunctionLocation]]',
+          )?.value?.value ?? null;
+      },
+    );
+    if (!at) return null;
+    let url = null;
+    session.on('Debugger.scriptParsed', ({ params }) => {
+      if (params.scriptId === at.scriptId) url = params.url;
+    });
+    session.post('Debugger.enable', () => {});
+    session.post('Debugger.disable', () => {});
+    if (!url?.startsWith('file:')) return null;
+    // V8's position is in the code it ran: a compiled module's, which the
+    // hot loader prefixes with lines of its own. Its source map, which
+    // stack traces are read through too, takes it back to the file.
+    const map = process.getBuiltinModule?.('node:module')?.findSourceMap?.(url);
+    const entry = map?.findEntry?.(at.lineNumber, at.columnNumber);
+    const mapped = entry && 'originalLine' in entry;
+    // a hot module's URL carries the loader's version query
+    const parsed = new URL(
+      mapped && entry.originalSource ? entry.originalSource : url,
+    );
+    parsed.search = '';
+    parsed.hash = '';
+    return {
+      file: fileURLToPath(parsed),
+      line: (mapped ? entry.originalLine : at.lineNumber) + 1,
+      column: (mapped ? entry.originalColumn : at.columnNumber) + 1,
+    };
+  } catch {
+    return null;
+  } finally {
+    delete globalThis[key];
+    try {
+      session.disconnect();
+    } catch {
+      // never connected
+    }
+  }
+}
+
+/**
  * A stack trace's frames, in order: where each one is, what it is called, and
  * whether it is React's, Node's or this renderer's own (`internal`) or inside
  * an installed package (`installed`). Lines that are not frames — the message,

@@ -14,7 +14,14 @@
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import React from 'react';
-import { editorName, openInEditor, stackFrames } from '../editor.js';
+import {
+  editorName,
+  functionLocation,
+  openInEditor,
+  stackFrames,
+} from '../editor.js';
+
+const RENDERED_BY = Symbol.for('react-x11.renderedBy');
 
 const h = React.createElement;
 
@@ -103,6 +110,14 @@ export function describeError(failure, cwd = process.cwd()) {
     if (own) {
       location = { file: own.file, line: own.line, column: own.column };
     }
+  }
+  // No frame of the app's at all — a component returned a bare string, and
+  // React was the one running when the renderer refused it. The renderer
+  // tags such a throw with the component that rendered the node
+  // (src/Reconciler.js, `renderedBy`), and its declaration is the line to
+  // open.
+  if (!location && kind !== 'compile') {
+    location = functionLocation(error?.[RENDERED_BY]);
   }
 
   // React's component stack, innermost first: `at Broken (…)`. Host

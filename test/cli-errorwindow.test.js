@@ -5,11 +5,14 @@
 // frames are shown.
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import React from 'react';
 import { describeError } from '../src/cli/errorwindow.js';
+import { createRoot } from '../src/index.js';
+import { createMockApp } from '../src/testing/mock-app.js';
 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 
@@ -157,4 +160,51 @@ test('a compile error with no position keeps the frame it carries as detail', ()
     assert.match(info.detail, /^ {2}1 \| import \{ createRoot \}/);
     assert.strictEqual(info.location, null);
   });
+});
+
+test('a component that returns a bare string is pointed at by its declaration', async () => {
+  // Nothing of the app's is on this error's stack: the component has
+  // returned before React makes the text the renderer refuses, so the
+  // window has no frame to open. The renderer tags the throw with the
+  // component, and the window opens where it is declared.
+  // resolved: macOS's tmpdir is a symlink, and V8 names the real path
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'react-x11-errwin-')));
+  const file = join(dir, 'bare.mjs');
+  writeFileSync(
+    file,
+    [
+      '// a line above, so the answer is not line 1 by accident',
+      '',
+      'export default function Bare() {',
+      "  return 'foobar';",
+      '}',
+    ].join('\n'),
+  );
+  try {
+    const { default: Bare } = await import(pathToFileURL(file).href);
+    let failure = null;
+    const root = await createRoot({
+      app: createMockApp(),
+      onUncaughtError(error, info) {
+        failure = { error, componentStack: info?.componentStack };
+      },
+    });
+    root.render(React.createElement(Bare));
+    await new Promise((resolve) => setImmediate(resolve));
+    root.unmount();
+
+    assert.ok(failure, 'the bare string was refused');
+    assert.match(failure.error.message, /raw text "foobar"/);
+    // the tag is invisible to anything that prints or compares the error
+    assert.deepStrictEqual(Object.keys(failure.error), []);
+
+    const info = describeError({ kind: 'render', ...failure }, dir);
+    assert.deepStrictEqual(info.frames, []);
+    assert.strictEqual(info.location.file, file);
+    assert.strictEqual(info.location.line, 3);
+    assert.strictEqual(info.location.where.split(':')[0], 'bare.mjs');
+    assert.ok(info.excerpt.find((l) => l.at).text.includes('function Bare'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

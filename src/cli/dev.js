@@ -44,7 +44,13 @@
 //    second React root nobody refreshes, so a global or npx-cached
 //    `react-x11` hands over to the copy the file itself imports.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import * as nodeModule from 'node:module';
 import { connect } from 'node:net';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
@@ -92,20 +98,23 @@ export async function runDev(file, options = {}) {
     createRoot = null,
     log = (line) => console.error(`react-x11 dev: ${line}`),
     openDevTools = null,
+    interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY),
+    ask = askOnTerminal,
   } = options;
 
   const path = resolve(file);
   const rel = (p) => relative(process.cwd(), p) || p;
-  if (!existsSync(path)) {
-    throw new DevError(`${file}: no such file.`);
-  }
   const ext = extname(path);
+  // the extension first: a file that could not run is not one to offer
   if (!HOT_EXTENSIONS.includes(ext) && !['.js', '.mjs'].includes(ext)) {
     throw new DevError(
       `${rel(path)}: the hot loader compiles ${HOT_EXTENSIONS.join(', ')} ` +
         `files, and runs .js and .mjs as Node does — ` +
         `${ext || 'a file with no extension'} is neither.`,
     );
+  }
+  if (!existsSync(path)) {
+    await offerStarter({ path, shown: rel(path), interactive, ask, log });
   }
   if (devtools && process.env.REACT_X11_DEVTOOLS === '0') {
     throw new DevError(
@@ -137,6 +146,8 @@ export async function runDev(file, options = {}) {
     );
   }
   if (realpathSync(theirs) !== realpathSync(OWN_ROOT)) {
+    const note = handOverNote(theirs, projectDirOf(dirname(path)));
+    if (note) log(note);
     await handOver(theirs);
     return null;
   }
@@ -475,6 +486,62 @@ function suggestDevTools({ projectDir, log }) {
   });
 }
 
+/**
+ * A missing file is most often one about to be written: `react-x11 dev
+ * panel.tsx` is how a component starts. So on a terminal it is offered —
+ * `[Y/n]`, written on a yes — and the run goes on with it, which is the
+ * point: the next save is already a hot reload. Anywhere else (a script, a
+ * pipe) nothing is written unasked, and the error carries the starter.
+ */
+async function offerStarter({ path, shown, interactive, ask, log }) {
+  const source = starterSource(path);
+  if (!interactive) {
+    throw new DevError(
+      `${shown}: no such file. A component to start it with:\n\n` +
+        source.replace(/^/gm, '  ') +
+        '\n',
+    );
+  }
+  const answer = (
+    await ask(
+      `${shown} does not exist. Create it with a starter component? [Y/n] `,
+    )
+  )
+    .trim()
+    .toLowerCase();
+  if (answer !== '' && answer !== 'y' && answer !== 'yes') {
+    throw new DevError(`${shown}: no such file, and none was created.`);
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, source, { flag: 'wx' });
+  log(`created ${shown}. Edit it and save: the window reloads in place.`);
+}
+
+/**
+ * The smallest file `dev` runs: React imported by name (the hot loader
+ * compiles JSX with the classic runtime, which needs it in scope), and one
+ * default-exported component named after the file. No `<window>`: `dev`
+ * puts a tree that renders none in a window of its own. A `.js`/`.mjs`
+ * file is not compiled, so it gets `createElement` rather than JSX.
+ */
+export function starterSource(path) {
+  const ext = extname(path);
+  const words = basename(path, ext)
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean);
+  let name = words.map((w) => w[0].toUpperCase() + w.slice(1)).join('');
+  if (!/^[A-Z]/.test(name)) name = `App${name}`;
+  const body = ['.js', '.mjs'].includes(ext)
+    ? `React.createElement('text', null, '${name}')`
+    : `<text>${name}</text>`;
+  return `import React from 'react';
+
+export default function ${name}() {
+  return ${body};
+}
+`;
+}
+
 /** The react-x11 package `path` imports, or null when it imports none. */
 export function reactX11For(path) {
   let entry;
@@ -491,6 +558,59 @@ export function reactX11For(path) {
     }
   }
   return null;
+}
+
+/**
+ * What to say before handing over to a copy of another version: nothing
+ * when the two agree, since the hand-over is then invisible and right. When
+ * they differ it is not — `npx react-x11@3.7.3 dev` in a project on 3.7.2
+ * runs 3.7.2, and a fix tried that way looks like a fix that did not work.
+ * The install line is offered only when this copy is the newer one: an older
+ * global copy handing over to a newer project is the project winning, as
+ * it should, and needs no remedy.
+ */
+export function handOverNote(
+  theirRoot,
+  projectDir,
+  ours = OWN_PACKAGE.version,
+) {
+  let theirs;
+  try {
+    theirs = JSON.parse(
+      readFileSync(join(theirRoot, 'package.json'), 'utf8'),
+    ).version;
+  } catch {
+    return null;
+  }
+  if (!theirs || theirs === ours) return null;
+  const note =
+    `running this project's react-x11 ${theirs} (${theirRoot}), not ` +
+    `${ours}: the app imports that copy, and the command runs the one the ` +
+    'app renders with.';
+  if (compareVersions(ours, theirs) <= 0) return note;
+  const line = shellLine(
+    // a dependency, not a dev one: the app renders with it
+    installCommand(packageManagerFor(projectDir), [`react-x11@${ours}`], {
+      dev: false,
+    }),
+  );
+  return `${note} To run ${ours}, install it in the project:\n\n  ${line}\n`;
+}
+
+/** `a` against `b` as release versions: negative, zero or positive. A
+ * prerelease sorts before its release; prerelease tags are not compared. */
+function compareVersions(a, b) {
+  const parse = (v) => {
+    const [core, pre] = String(v).split('-', 2);
+    return [...core.split('.').map((n) => Number(n) || 0), pre ? 0 : 1];
+  };
+  const x = parse(a);
+  const y = parse(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
 }
 
 /**
@@ -546,16 +666,16 @@ export function packageManagerFor(
 }
 
 /** The command that adds `packages` as dev dependencies, as argv. */
-export function installCommand(manager, packages) {
+export function installCommand(manager, packages, { dev = true } = {}) {
   switch (manager) {
     case 'pnpm':
-      return ['pnpm', 'add', '--save-dev', ...packages];
+      return ['pnpm', 'add', ...(dev ? ['--save-dev'] : []), ...packages];
     case 'yarn':
-      return ['yarn', 'add', '--dev', ...packages];
+      return ['yarn', 'add', ...(dev ? ['--dev'] : []), ...packages];
     case 'bun':
-      return ['bun', 'add', '--dev', ...packages];
+      return ['bun', 'add', ...(dev ? ['--dev'] : []), ...packages];
     default:
-      return ['npm', 'install', '--save-dev', ...packages];
+      return ['npm', 'install', ...(dev ? ['--save-dev'] : []), ...packages];
   }
 }
 
