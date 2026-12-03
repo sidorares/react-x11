@@ -178,6 +178,11 @@
     "typescript": "^7.0.2",
     "ws": "^8.21.1"
   },
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true,
+    "x11-dri": true
+  },
   "type": "module",
   "exports": {
     ".": {
