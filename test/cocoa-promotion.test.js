@@ -410,6 +410,54 @@ test('a later subtree only counts where it puts ink: a layout-only box over the 
   assert.equal(node._promoted, true);
 });
 
+test('a later subtree that draws nothing covers nothing: at opacity 0 or hidden it leaves the node its layer, at 0.01 it does not', async () => {
+  // a hidden form control over every slide of a deck: still mounted, since
+  // it can take focus, and drawing nothing
+  const over = (more) =>
+    kbox(
+      'b',
+      at(0, 0, 200, 120, more),
+      box(at(20, 15, 40, 20, { backgroundColor: '#000000' })),
+    );
+  for (const [more, promoted] of [
+    [{ opacity: 0 }, true],
+    [{ visibility: 'hidden' }, true],
+    [{ opacity: 0.01 }, false],
+  ]) {
+    const m = await mountCocoa([kbox('a', pulse), over(more)]);
+    const node = m.node.children[0];
+    assert.equal(node._promoted, promoted, JSON.stringify(more));
+    cleanupCocoa();
+  }
+});
+
+test('a subtree at opacity 0 that starts to draw takes the node off its layer in the frame it shows', async () => {
+  const over = (style) =>
+    kbox('b', at(20, 15, 40, 20, { backgroundColor: '#000000', ...style }));
+  const m = await mountCocoa([kbox('a', pulse), over({ opacity: 0 })]);
+  const node = m.node.children[0];
+  assert.equal(node._promoted, true);
+  await m.render([kbox('a', pulse), over({ opacity: 1 })]);
+  m.frame();
+  assert.equal(node._promoted, false, 'shown at once, in that frame');
+
+  // a fade in is ink from its first step: either the node is off its layer
+  // or the fade is on a layer of its own above it — never the node's layer
+  // over a subtree that draws
+  const m2 = await mountCocoa([kbox('a', pulse), over({ opacity: 0 })]);
+  const node2 = m2.node.children[0];
+  const sibling2 = m2.node.children[1];
+  assert.equal(node2._promoted, true);
+  await m2.render([
+    kbox('a', pulse),
+    over({ opacity: 1, transition: { opacity: 200 } }),
+  ]);
+  for (let i = 0; i < 3; i++) {
+    m2.frame();
+    assert.ok(!node2._promoted || sibling2._promoted, `frame ${i}`);
+  }
+});
+
 test("an ancestor's border ring is painted after the node: promoted only clear of it", async () => {
   const card = at(10, 10, 100, 60, { borderWidth: 4, borderColor: '#000000' });
   // a chip over the ring, and one inside the padding box

@@ -52,6 +52,7 @@ import {
   propBoxProps,
   stylePaintsPlain,
 } from './presenter.js';
+import { isInvisible } from '../visibility.js';
 import { SpriteLayers } from './sprites.js';
 
 const ORIGIN = Object.freeze({ x: 0, y: 0 });
@@ -214,9 +215,31 @@ const faded = (style) => style?.opacity !== undefined && !(style.opacity >= 1);
  * root, outside the group and at full strength (`_clear`).
  */
 function fadesAsGroup(node) {
+  return faded(node.style) || faded(node._targetStyle) || fadesNow(node);
+}
+
+/**
+ * A subtree the paint walk skips whole, and so covers nothing: hidden by
+ * `visibility` (src/visibility.js), or at an `opacity` that is not above 0
+ * now and is not on its way anywhere else — no transition, no loop, no
+ * target above 0 (`NodePaint.paint` returns before drawing it, NaN
+ * included). A radio a slide deck hides at `opacity: 0` over every slide is
+ * the case: it stays mounted, since it can still take focus, and must not
+ * keep each slide off its layer. Asked again every frame (`_mayStay`), so a
+ * subtree that starts to draw takes the layer off before it shows.
+ */
+function drawsNothing(node) {
+  if (isInvisible(node)) return true;
+  const opacity = node.style?.opacity;
+  if (opacity === undefined || opacity > 0) return false;
+  const target = node._targetStyle?.opacity;
+  if (target !== undefined && !(target <= 0)) return false;
+  return !fadesNow(node);
+}
+
+/** Whether `opacity` is being moved by a transition or a loop. */
+function fadesNow(node) {
   return (
-    faded(node.style) ||
-    faded(node._targetStyle) ||
     Boolean(node._anim?.has('opacity')) ||
     Boolean(node._loops?.some((loop) => loop.prop === 'opacity'))
   );
@@ -946,6 +969,7 @@ export class CocoaPromotion {
   _reaches(n, rect) {
     if (!rectsOverlap(n._subtreeBounds(), rect)) return false;
     if (this.promoted.has(n)) return false;
+    if (drawsNothing(n)) return false;
     if (paintsSomething(n) && rectsOverlap(n._ownPaintBounds(), rect)) {
       return true;
     }

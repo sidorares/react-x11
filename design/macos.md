@@ -1962,7 +1962,11 @@ worth not having. The cheap rule instead: a node is promoted only when
 nothing painted after it in the walk reaches into its bounds — no later
 sibling at any level (a later subtree counts where it puts ink, so a
 layout-only container laid over the node is no overlap, and a later
-subtree that is itself promoted is on a layer above and does not count),
+subtree that is itself promoted is on a layer above and does not count,
+nor does one that draws nothing — `visibility: 'hidden'`, or `opacity: 0`
+with no fade under way, the form control a slide deck hides over every
+slide; it is asked again every frame, so one that starts to show takes the
+node off its layer before it does),
 no ancestor's border ring or focus ring (both are painted after the
 children), and no ancestor that fades, because the layer would not fade
 with it: a box inside a faded box stays in the
