@@ -145,6 +145,9 @@ export class CocoaPaneWindow {
     const promotion = new CocoaPromotion(this, {
       native: remote.native,
       rootLayer: remote.root,
+      // the frame's layer verbs go out with its present, and the host
+      // applies them in the transaction it flips the buffer in
+      holdTakeDowns: false,
     });
     this._promotion = promotion;
     this.animateNode = (node, prop, entry) =>

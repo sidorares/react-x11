@@ -336,10 +336,18 @@ export class CocoaPromotion {
    * layer they hang from: the window's own, or — in a `<Frame>` pane, which
    * runs no AppKit — a bridge whose layer verbs the host replays under the
    * pane's layer (src/cocoa/panelayers.js).
+   *
+   * `holdTakeDowns` keeps a layer that comes down because its content goes
+   * back into the bitmap until that bitmap is presented (`takeDown`). A
+   * pane's layer verbs already go out with its present, so it passes false.
    */
   constructor(
     window,
-    { native = window._native, rootLayer = window._layer } = {},
+    {
+      native = window._native,
+      rootLayer = window._layer,
+      holdTakeDowns = true,
+    } = {},
   ) {
     this.window = window;
     this.native = native;
@@ -378,6 +386,10 @@ export class CocoaPromotion {
     // when each scroll pane last scrolled, on the frame clock (`_scrolling`)
     this._scrolledAt = new WeakMap(); // pane -> ms
     this._claiming = false;
+    // layers coming down whose content the bitmap now draws, held until it
+    // is presented (`takeDown`)
+    this._holdTakeDowns = holdTakeDowns;
+    this._takingDown = [];
   }
 
   // --- the window's animation seam -------------------------------------------
@@ -706,9 +718,17 @@ export class CocoaPromotion {
     this._keep(node);
     node._promoted = false;
     this.animations.drop(node, reclaim && !node.destroyed);
-    this._dropContent(p);
-    p.visual.destroy();
-    if (p.box) this.native.removeFromSuperlayer(p.outerBox ?? p.box);
+    // the bitmap paints the node again in this frame, and shows it only
+    // when it is presented: the layer stays up until then (`takeDown`)
+    const content = p.content;
+    this._dropContent(p, false);
+    const visual = p.visual;
+    const box = p.outerBox ?? p.box;
+    this.takeDown(() => {
+      if (content) this.native.removeFromSuperlayer(content.layer);
+      visual.destroy();
+      if (box) this.native.removeFromSuperlayer(box);
+    });
     if (!node.destroyed && node.abs) {
       this._repaintHolder(node);
       this._claim(root, node.paintBounds());
@@ -788,11 +808,41 @@ export class CocoaPromotion {
     }
   }
 
-  _dropContent(p) {
+  _dropContent(p, remove = true) {
     if (!p.content) return;
-    this.native.removeFromSuperlayer(p.content.layer);
+    if (remove) this.native.removeFromSuperlayer(p.content.layer);
+    // the layer keeps its own copy of what it shows
     p.content.raster.release(this.native);
     p.content = null;
+  }
+
+  /**
+   * Take a layer down whose content goes back into the bitmap — a node
+   * demoted, an element's part given back, a pane's thumbs. The bitmap
+   * repaints it in this frame (`_claim`), but reaches the screen only when
+   * the window presents, after the paint, while this frame's layer changes
+   * were committed before it. A layer removed with them was off glass for
+   * as long as the paint took, a blank where it was: a whole slide for one
+   * frame at the end of a transition, 12ms of repaint. So `remove` runs in
+   * the transaction the window flips the bitmap in (`releaseTakeDowns`).
+   */
+  takeDown(remove) {
+    if (this._holdTakeDowns) this._takingDown.push(remove);
+    else remove();
+  }
+
+  /** Whether layers wait to come down with the next present. */
+  holdsTakeDowns() {
+    return this._takingDown.length !== 0;
+  }
+
+  /** Take down the layers held for the present: from inside its
+   *  transaction, or now, when there is no present to wait for. */
+  releaseTakeDowns() {
+    const list = this._takingDown;
+    if (list.length === 0) return;
+    this._takingDown = [];
+    for (const remove of list) remove();
   }
 
   /** A claim of our own against the bitmap, kept off our own books. */
@@ -1063,9 +1113,11 @@ export class CocoaPromotion {
     const layers = this.thumbs.get(pane);
     if (!layers) return;
     this.thumbs.delete(pane);
-    for (const entry of layers.values()) {
-      this.native.removeFromSuperlayer(entry.layer);
-    }
+    this.takeDown(() => {
+      for (const entry of layers.values()) {
+        this.native.removeFromSuperlayer(entry.layer);
+      }
+    });
     pane._thumbsLifted = false;
     if (pane.destroyed) return;
     for (const bar of pane._scrollbars()) {
@@ -1230,6 +1282,7 @@ export class CocoaPromotion {
 
   /** Everything off the root layer and freed: the window is going. */
   destroy() {
+    this.releaseTakeDowns();
     this.sprites.destroy();
     for (const [pane, layers] of this.thumbs) {
       for (const entry of layers.values()) {
