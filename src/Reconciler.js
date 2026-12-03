@@ -80,6 +80,46 @@ import { SvgNode, SvgChildNode } from './svgnodes.js';
 import { loadLayout } from './yoga.js';
 import { warmWidgetFaces } from './faces.js';
 
+// Where a render-phase throw of ours came from, for a tool that wants to
+// point at it: the component that rendered the node we refused. Its own
+// frame is usually not on the stack — a component that returns a bare
+// string has returned before React makes the text, so the stack is React's
+// alone — and `react-x11 dev`'s error window links the component's
+// declaration instead (src/cli/errorwindow.js). The owner when React keeps
+// one (development), else the nearest function component above. Set as a
+// non-enumerable symbol, so nothing that prints or compares the error sees
+// it. Fiber fields are React's internals; a shape this does not know is no
+// tag, never a second error.
+const RENDERED_BY = Symbol.for('react-x11.renderedBy');
+
+function renderedBy(error, fiber) {
+  try {
+    let type = componentFunction(fiber?._debugOwner?.type);
+    for (let f = fiber?.return ?? null; f && !type; f = f.return) {
+      type = componentFunction(f.type);
+    }
+    if (type) {
+      Object.defineProperty(error, RENDERED_BY, {
+        value: type,
+        configurable: true,
+      });
+    }
+  } catch {
+    // a tag is a nicety
+  }
+  return error;
+}
+
+// A function component's function through React's wrappers: memo keeps it
+// in `type`, forwardRef in `render`.
+function componentFunction(type) {
+  for (let t = type, depth = 0; t && depth < 4; depth++) {
+    if (typeof t === 'function') return t;
+    t = t.render ?? t.type;
+  }
+  return null;
+}
+
 // The renderer name and version DevTools shows. Read from package.json so
 // they cannot drift — but **guarded**, because a single-file bundle has no
 // package.json beside it to read: `import.meta.url` is then the bundle's,
@@ -251,9 +291,12 @@ const HostConfig = {
       return node;
     }
     if (hostContext.isInsideText && type !== 'text') {
-      throw new Error(
-        `react-x11: <${type}> is not allowed inside <text>; only nested ` +
-          '<text> spans and strings are.',
+      throw renderedBy(
+        new Error(
+          `react-x11: <${type}> is not allowed inside <text>; only nested ` +
+            '<text> spans and strings are.',
+        ),
+        internalHandle,
       );
     }
     // Asked here, in the render phase, rather than when the node reaches the
@@ -361,14 +404,17 @@ const HostConfig = {
           return registered;
         }
         const custom = registeredElements();
-        throw new Error(
-          `react-x11: unknown element type <${type}>. Supported: ` +
-            HOST_TYPES.map((t) => `<${t}>`).join(', ') +
-            (custom.length > 0
-              ? `; registered: ${custom.map((t) => `<${t}>`).join(', ')}`
-              : '') +
-            '. Third-party elements are added with registerElement() from ' +
-            'react-x11/host (docs/extending.md).',
+        throw renderedBy(
+          new Error(
+            `react-x11: unknown element type <${type}>. Supported: ` +
+              HOST_TYPES.map((t) => `<${t}>`).join(', ') +
+              (custom.length > 0
+                ? `; registered: ${custom.map((t) => `<${t}>`).join(', ')}`
+                : '') +
+              '. Third-party elements are added with registerElement() from ' +
+              'react-x11/host (docs/extending.md).',
+          ),
+          internalHandle,
         );
       }
     }
@@ -376,18 +422,24 @@ const HostConfig = {
     return node;
   },
 
-  createTextInstance(text, rootContainer, hostContext) {
+  createTextInstance(text, rootContainer, hostContext, internalHandle) {
     if (hostContext.atRoot) {
-      throw new Error(
-        `react-x11: raw text ${JSON.stringify(text)} must be inside a ` +
-          '<window>, in a <text> element — it is at the root of the tree, ' +
-          'which holds only <window> and <popup> elements.',
+      throw renderedBy(
+        new Error(
+          `react-x11: raw text ${JSON.stringify(text)} must be inside a ` +
+            '<window>, in a <text> element — it is at the root of the tree, ' +
+            'which holds only <window> and <popup> elements.',
+        ),
+        internalHandle,
       );
     }
     if (!hostContext.isInsideText && !hostContext.isInsideSvg) {
-      throw new Error(
-        `react-x11: raw text ${JSON.stringify(text)} must be wrapped in a ` +
-          '<text> element (or be the string child of an SVG <text>).',
+      throw renderedBy(
+        new Error(
+          `react-x11: raw text ${JSON.stringify(text)} must be wrapped in a ` +
+            '<text> element (or be the string child of an SVG <text>).',
+        ),
+        internalHandle,
       );
     }
     return new TextChunkNode(text, rootContainer);

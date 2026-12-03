@@ -9,7 +9,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import * as nodeModule from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -19,7 +25,10 @@ import { fakeDevTools } from './helpers/fake-devtools.js';
 import {
   DevError,
   ensureToolchain,
+  handOverNote,
   installCommand,
+  runDev,
+  starterSource,
   packageManagerFor,
   reactX11For,
 } from '../src/cli/dev.js';
@@ -594,10 +603,13 @@ test('the bin: usage, version and the arguments it refuses', () => {
 
   const missing = cli(['dev', 'no-such-app.jsx']);
   assert.strictEqual(missing.status, 1);
-  assert.strictEqual(
+  // no terminal to ask on: nothing is written, and the error carries the
+  // starter the prompt would have
+  assert.match(
     missing.stderr,
-    'react-x11 dev: no-such-app.jsx: no such file.\n',
+    /^react-x11 dev: no-such-app\.jsx: no such file\. A component to start it with:\n/,
   );
+  assert.match(missing.stderr, /export default function NoSuchApp\(\)/);
 });
 
 test(
@@ -782,6 +794,93 @@ test('ensureToolchain: asks, installs the pinned versions, or prints the command
       }),
       /failed \(exit 1\)/,
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a hand-over to another version says which one runs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'react-x11-handover-'));
+  try {
+    const theirs = join(dir, 'node_modules', 'react-x11');
+    mkdirSync(theirs, { recursive: true });
+    writeFileSync(
+      join(theirs, 'package.json'),
+      JSON.stringify({ name: 'react-x11', version: '3.7.2' }),
+    );
+    writeFileSync(join(dir, 'package.json'), '{}');
+    writeFileSync(join(dir, 'package-lock.json'), '{}');
+
+    // the same version: the hand-over is invisible and right
+    assert.strictEqual(handOverNote(theirs, dir, '3.7.2'), null);
+
+    // a newer copy asked for: name both, and how to get the newer one
+    const newer = handOverNote(theirs, dir, '3.7.3');
+    assert.match(
+      newer,
+      /running this project's react-x11 3\.7\.2 .*not 3\.7\.3/s,
+    );
+    // a dependency: the app renders with it
+    assert.match(newer, /\n {2}npm install react-x11@3\.7\.3\n/);
+
+    // an older copy (a stale global): the project wins, nothing to install
+    const older = handOverNote(theirs, dir, '3.6.0');
+    assert.match(older, /react-x11 3\.7\.2 .*not 3\.6\.0/s);
+    assert.doesNotMatch(older, /install/);
+
+    // a prerelease of the project's version is older than it
+    assert.doesNotMatch(handOverNote(theirs, dir, '3.7.2-rc.1'), /install/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a starter is named after its file, and JSX only where it compiles', () => {
+  assert.strictEqual(
+    starterSource('/p/status-panel.tsx'),
+    `import React from 'react';
+
+export default function StatusPanel() {
+  return <text>StatusPanel</text>;
+}
+`,
+  );
+  assert.match(starterSource('/p/2d.jsx'), /function App2d\(\)/);
+  assert.match(
+    starterSource('/p/app.mjs'),
+    /return React\.createElement\('text', null, 'App'\);/,
+  );
+});
+
+test('a missing file is offered on a terminal, and written on a yes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'react-x11-starter-'));
+  const lines = [];
+  const asked = [];
+  const run = (answer, file) =>
+    runDev(join(dir, file), {
+      interactive: true,
+      ask: async (question) => {
+        asked.push(question);
+        return answer;
+      },
+      log: (line) => lines.push(line),
+    });
+  try {
+    await assert.rejects(
+      run('n', 'no.tsx'),
+      /no such file, and none was created/,
+    );
+    assert.throws(() => readFileSync(join(dir, 'no.tsx')), /ENOENT/);
+    assert.match(asked[0], /no\.tsx does not exist\. Create it .*\[Y\/n\]/);
+
+    // a yes writes it and the run goes on with it; where it then stops (a
+    // scratch directory has no project around it) is not this test's
+    await run('', 'src/panel.tsx').catch(() => {});
+    assert.strictEqual(
+      readFileSync(join(dir, 'src/panel.tsx'), 'utf8'),
+      starterSource('panel.tsx'),
+    );
+    assert.match(lines.at(-1), /created .*panel\.tsx/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

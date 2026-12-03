@@ -138,9 +138,17 @@ loader leaves to the app:
 - **It turns on [click-to-component](../click-to-component.md).**
   Alt+Click (Option+Click on macOS) an element and its JSX line opens in
   your editor. `REACT_X11_CLICK_TO_COMPONENT=0` turns it off.
+- **A file that does not exist yet is offered.** On a terminal,
+  `react-x11 dev panel.tsx` asks to create it — React imported, and one
+  default-exported component named after the file — and runs it, so the
+  first save is already a reload. Elsewhere nothing is written, and the
+  error shows that starter.
 - **It runs the project's react-x11.** A global or npx-cached `react-x11`
   hands over to the copy the file imports (a second copy would be a root
-  nobody refreshes); a file that imports none is told to install it.
+  nobody refreshes); a file that imports none is told to install it. When
+  the two versions differ it says so, so `npx react-x11@<v> dev` in a
+  project on another version does not quietly run the project's — and,
+  when the one asked for is newer, it prints the line that installs it.
 
 **Errors are shown in a window**, as well as printed:
 
