@@ -204,6 +204,24 @@ test('a component that returns a bare string is pointed at by its declaration', 
     assert.strictEqual(info.location.line, 3);
     assert.strictEqual(info.location.where.split(':')[0], 'bare.mjs');
     assert.ok(info.excerpt.find((l) => l.at).text.includes('function Bare'));
+
+    // The same throw on a reload under --devtools: the one frame left is
+    // react-devtools-core's wrapper around scheduleRefresh. The component
+    // still wins over another package's line.
+    const reloaded = new Error(failure.error.message);
+    reloaded.stack = [
+      `Error: ${failure.error.message}`,
+      `    at renderer.scheduleRefresh (${join(dir, 'node_modules', 'react-devtools-core', 'dist', 'backend.js')}:8212:32)`,
+    ].join('\n');
+    const tag = Symbol.for('react-x11.renderedBy');
+    Object.defineProperty(reloaded, tag, { value: failure.error[tag] });
+    const again = describeError(
+      { kind: 'render', error: reloaded, componentStack: '' },
+      dir,
+    );
+    assert.strictEqual(again.location.file, file);
+    assert.strictEqual(again.location.line, 3);
+    assert.strictEqual(again.frames.length, 1, 'the frame is still listed');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

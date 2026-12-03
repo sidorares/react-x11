@@ -105,19 +105,23 @@ export function describeError(failure, cwd = process.cwd()) {
   // gave up, which says nothing about the app.
   const all = kind === 'compile' ? [] : stackFrames(error?.stack);
   const shown = all.filter((frame) => !frame.internal);
-  if (!location) {
-    const own = shown.find((frame) => !frame.installed) ?? shown[0];
-    if (own) {
-      location = { file: own.file, line: own.line, column: own.column };
-    }
+  const own = shown.find((frame) => !frame.installed);
+  if (!location && own) {
+    location = { file: own.file, line: own.line, column: own.column };
   }
   // No frame of the app's at all — a component returned a bare string, and
   // React was the one running when the renderer refused it. The renderer
   // tags such a throw with the component that rendered the node
   // (src/Reconciler.js, `renderedBy`), and its declaration is the line to
-  // open.
+  // open. It goes before a frame of another package's: on a reload under
+  // `--devtools` the only one left is react-devtools-core's wrapper around
+  // React's scheduleRefresh, which is no line anybody wants opened.
   if (!location && kind !== 'compile') {
     location = functionLocation(error?.[RENDERED_BY]);
+  }
+  if (!location && shown[0]) {
+    const [first] = shown;
+    location = { file: first.file, line: first.line, column: first.column };
   }
 
   // React's component stack, innermost first: `at Broken (…)`. Host
