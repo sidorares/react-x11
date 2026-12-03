@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.3](https://github.com/sidorares/react-x11/compare/v3.7.2...v3.7.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **editor:** read async stack frames, and find the editor rather than assume Cursor ([#1087](https://github.com/sidorares/react-x11/issues/1087)) ([3f7f281](https://github.com/sidorares/react-x11/commit/3f7f281826de2670681b4c5a0b89549f32f6ec1b))
+
 ## [3.7.2](https://github.com/sidorares/react-x11/compare/v3.7.1...v3.7.2) (2026-12-03)
 
 
