@@ -6,10 +6,20 @@ their original headings so code comments that cite them still resolve.
 
 ## Elements you didn't write
 
-`REACT_X11_EDITOR` picks the editor (`cursor` by default): `code`,
-`code-insiders`, `windsurf`, `vim`, `nvim`, or any other value, treated as a
-custom URI scheme. `react-x11 dev`'s error window opens a line the same way,
-through the same variable (`src/editor.js`, shared by both).
+`REACT_X11_EDITOR` picks the editor: `cursor`, `code`, `code-insiders`,
+`windsurf`, `vim`, `nvim`, or any other value, treated as a custom URI scheme.
+`react-x11 dev`'s error window opens a line the same way, through the same
+variable (`src/editor.js`, shared by both).
+
+Unset, it used to mean `cursor`. That was a guess, and on a machine without
+Cursor every click became `open cursor://file/…` exiting 1 with
+`kLSApplicationNotFoundErr` — a URL in the right format that nothing claims,
+which reads like a formatting bug. `detectEditor` replaced it: the editor
+whose terminal the app runs in (`__CFBundleIdentifier`, or `TERM_PROGRAM=vscode`
+plus the app paths the forks put in their terminals' environment), then
+`$VISUAL`/`$EDITOR` when they name an editor we can open a line in, then an
+installed one (app bundle on macOS, CLI on `PATH`), forks before VS Code.
+Nothing found is `null` and a warning, not a default that cannot work.
 
 ## How it works
 

@@ -234,7 +234,7 @@ renderer reads, the diagnostic switches included.
 | `REACT_X11_DEBUG_PAINT=1`        | stroke each frame's damage rects in a rotating colour; `=full` also warns on full-window repaints                                                |
 | `REACT_X11_TRACE`                | record the X11 protocol — see [debugging.md](debugging.md) for the grammar                                                                       |
 | `REACT_X11_CLICK_TO_COMPONENT=1` | Alt+Click opens the clicked element's source, using `cursor` (see click-to-component.md); on by default under `react-x11 dev`, `=0` turns it off |
-| `REACT_X11_EDITOR`               | editor CLI for click-to-component — setting this alone also enables it                                                                           |
+| `REACT_X11_EDITOR`               | editor for click-to-component and the dev error window (found when unset) — setting this alone also enables click-to-component                   |
 | `REACT_X11_STRICT_TOKENS=1`      | a `$token` the theme does not define is fatal instead of dropped                                                                                 |
 
 **The Cocoa backend**
