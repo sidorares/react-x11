@@ -457,7 +457,7 @@ is promoted when it is
   `pointerEvents: 'none'`) with a loop on an inset, which moves it and
   nothing else — `<ProgressBar indeterminate>`'s block costs no frames;
 - and **only where nothing paints over it**: no later sibling's ink in its
-  bounds, no ancestor's border or focus ring, no ancestor that fades. A
+  bounds (one at `opacity: 0` or `visibility: 'hidden'` draws none), no ancestor's border or focus ring, no ancestor that fades. A
   clipping ancestor, round corners included, clips the layer. A node in a
   pane that scrolled in the last 250 ms waits until the pane stops.
 
