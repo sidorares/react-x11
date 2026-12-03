@@ -12,8 +12,17 @@ import { runFrameChild } from '../../src/frame/childmain.js';
  * A transport factory to pass as `<Frame transport>`. Each spawn runs
  * `runFrameChild` against `childApp` (a borrowed connection) and appears in
  * `factory.sessions` with its `done` promise, recorded kills, and exit code.
+ *
+ * A message lands on a microtask, unless `deliver` says otherwise. A pane
+ * that runs an animation on its clock, in an app with no frame pacing,
+ * answers every `pane-shown` with a frame and every frame is answered with
+ * a `pane-shown`: on microtasks that never yields, where a fork's channel
+ * hands one message a turn. `deliver: setImmediate` is that turn.
  */
-export function loopbackFrameFactory({ childApp }) {
+export function loopbackFrameFactory({
+  childApp,
+  deliver: later = queueMicrotask,
+}) {
   const sessions = [];
   const factory = ({ src, display }) => {
     const parentInbox = { queue: [], handlers: new Set() };
@@ -23,7 +32,7 @@ export function loopbackFrameFactory({ childApp }) {
 
     const deliver = (inbox, msg) => {
       const wire = structuredClone(msg);
-      queueMicrotask(() => {
+      later(() => {
         if (inbox.handlers.size === 0) inbox.queue.push(wire);
         else for (const cb of [...inbox.handlers]) cb(wire);
       });

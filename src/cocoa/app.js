@@ -34,6 +34,7 @@ import { CocoaCalendars } from './calendar.js';
 import { CocoaClipboard } from './clipboard.js';
 import { CocoaNotifications } from './notifications.js';
 import { CocoaPaneHost } from './panehost.js';
+import { canHostLayers } from './panelayers.js';
 import { CocoaPermissions } from './permissions.js';
 import { CocoaPaneSubwindow, CocoaPaneWindow } from './panewindow.js';
 import { CocoaColorSampler } from './screencolor.js';
@@ -476,6 +477,8 @@ export class CocoaApp {
       const wnd = new CocoaPaneWindow(this, attributes);
       if (!this._paneWindow || this._paneWindow.destroyed) {
         this._paneWindow = wnd;
+        // its animations on layers the host makes, where it offered to
+        wnd._enableLayers();
       }
       return wnd;
     }
@@ -541,6 +544,26 @@ export class CocoaApp {
    */
   createPaneHost(wnd, { send } = {}) {
     return new CocoaPaneHost(this, wnd, { send });
+  }
+
+  /**
+   * Whether this app makes the layers a pane's promoted nodes and lifted
+   * parts stand on (src/cocoa/panelayers.js), and what its bridge takes for
+   * them: the transform forms, and shape layers. Null where it does not —
+   * promotion off here, or a bridge that cannot show a raster by id. What a
+   * `<Frame>` tells its pane in the hello.
+   */
+  get layersForPanes() {
+    if (this._paneMode || !this._promote || !canHostLayers(this._native)) {
+      return null;
+    }
+    const native = this._native;
+    return {
+      forms: native.transformForms?.() ?? null,
+      shapes:
+        typeof native.createShapeLayer === 'function' &&
+        typeof native.setShapeProps === 'function',
+    };
   }
 
   /**
@@ -979,10 +1002,12 @@ export class CocoaApp {
    */
   attachPaneChannel(
     channel,
-    { players = false, capture = null, displayScale } = {},
+    { players = false, capture = null, displayScale, layers = null } = {},
   ) {
     if (!this._paneMode) return;
     this.adoptPaneScale(displayScale);
+    // the host's offer to make this pane's layers (`layersForPanes`)
+    this._paneLayers = layers;
     this._paneSend = (msg) => {
       try {
         channel.send(msg);
@@ -994,7 +1019,14 @@ export class CocoaApp {
       this.createPlayer = (src, options) => new PanePlayer(this, src, options);
     }
     if (capture) this.mediaCapture = new PaneMediaCapture(this, capture);
+    if (layers) this._paneWindow?._enableLayers();
     channel.onMessage((msg) => {
+      // an animation on a layer the host made for this pane ran out
+      // (`HostedLayers`): the end the bridge reports for one of ours
+      if (msg?.type === 'pane-animation-end') {
+        this._animationEnds.get(msg.id)?.(msg.ev ?? { id: msg.id });
+        return;
+      }
       // and so is capture
       if (
         typeof msg?.type === 'string' &&
@@ -1019,6 +1051,8 @@ export class CocoaApp {
         // buffers they named may go (`CocoaPaneWindow._releaseRing`)
         const wnd = msg.window != null ? this._windows.get(msg.window) : pane;
         wnd?._shown?.(msg.seq);
+      } else if (msg?.type === 'pane-layers-shown') {
+        pane._layersShown?.(msg.seq);
       } else if (msg?.type === 'pane-rect') {
         this.adoptPaneScale(msg.displayScale);
         pane.setPaneSize(msg.width, msg.height, msg.scale, msg.screen);

@@ -2165,6 +2165,94 @@ it: `scripts/bench/presenters-gate.json`'s `promoted` rules judge the
 promoted column on frames per tick, full frames and damage share, next to
 the surface column's own.
 
+### In a `<Frame>` pane
+
+A pane on this backend is a process that runs no AppKit: it paints into a
+ring of shared IOSurfaces and the host shows the one it presented on a
+sublayer of its window (src/cocoa/panewindow.js, src/cocoa/panehost.js). So
+before this, a pane had none of the hooks above, and every animation in it
+was painted on the CPU at the frame rate. Measured in
+`@react-x11/components`' browser example (M5 Pro, 2x display), a slide deck
+rendered by `<Html>`: in a window of its own, the deck's loops on layers,
+slide 1 at rest paints no frames at ~3% CPU; in a `<Frame>` pane, 7.5 ms of
+paint a frame and ~73% CPU at rest, ~25 ms a frame (28 fps) through a slide
+change. Keeping the slide's pixels and compositing them instead is no way out
+on the CPU: drawing a 2560×1840 surface through CoreGraphics costs ~15 ms at a
+fractional offset and 21–29 ms faded or scaled. Only the render server makes
+"paint once, move every frame" cheap.
+
+Nothing in promotion needs AppKit but the layers. The z-order test, the
+claim of the bitmap under a node or a part, the hole in the paint walk, the
+rasters, their versions and the keyframes are all node tree and CoreGraphics,
+which a pane has. So the pane runs `CocoaPromotion` unchanged, over a bridge
+of its own (`RemoteLayers`, src/cocoa/panelayers.js) whose layer verbs —
+`createLayer`, `addSublayer`, `setLayerProps`, `addAnimation`,
+`surfaceToLayer` and the rest — are recorded into a batch, and whose every
+other verb is the pane's real bridge, which is what a raster is drawn with.
+The host replays a batch on its bridge (`HostedLayers`), under a box on the
+pane's layer: above the pane's frame as a window's layers are above its
+bitmap, in the pane's points. Rejected: a promotion object split down the
+middle, with a protocol of its own for "promote this node" — every rule the
+window path learned (the grace, the scroll quiet, the thumbs, the round
+clips, the sprites' budget) would have needed saying twice, and the two
+would have drifted.
+
+Four things that are not obvious:
+
+- **A batch rides the present of the frame that made it**, and the host
+  applies both in one transaction (`CocoaPaneHost.present`). The frame that
+  puts a node on a layer paints the hole under it, and the frame that takes
+  it off paints it back; shown a refresh apart, the first is a hole on glass
+  and the second a node drawn twice, the faded copy over the unfaded one. A
+  frame that painted nothing sends its batch on its own (`pane-layers`), and
+  so does work done outside any frame — an animation cancelled from a
+  handler — once the turn is over (`_layersQueued`, which waits while a frame
+  has begun and not presented).
+- **A raster crosses as a copy written once.** A window's
+  `surfaceToLayer` takes a CGImage of the raster in the call, so the
+  presenter may draw into it again at once. The host can only show a pane's
+  bitmap by IOSurface id, which shows the memory itself, so a raster drawn
+  in place would tear on glass: each upload copies the raster into a fresh
+  shared surface (`copySurfaceRegion`) that the host's layer retains and
+  nobody writes again. The pane keeps its handle until the host answers the
+  batch (`pane-layers-shown`) — a freed id goes to the next surface either
+  process makes, the rule the pane's own ring learned — and never more than
+  64 a host that stopped answering leaves behind. A raster changes on a
+  version, not a frame, so this is a copy per content change.
+- **An animation's id is renamed at the host.** The bridge reports an end
+  by the id the animation was added under, and both processes count theirs
+  from `rx1`: the host adds a pane's under `pane<n>:<id>`, and sends its end
+  back by the pane's name (`pane-animation-end`), which the pane's app routes
+  as the bridge's own `animation-end`.
+- **A layer the pane takes down and does not hang again in the same batch is
+  gone.** The host frees its book of it (and of everything under it) at the
+  end of the batch; nothing in promotion re-hangs a layer it let go.
+
+What a pane declines that a window takes: a part whose content is a
+**source** — a `<video>`'s frames, its player — shows itself on a layer of
+the pane's own process, which is never on glass, so it is drawn by its
+element (`SpriteLayers._canShow`); and a pane drawn at another **scale**
+than the one its frames are shown at (a `<box scale>` around the `<Frame>`),
+whose points are not the host's. Both are "declining is always safe". The
+pane's own resize anchoring (`PaneLayer._anchoredNow`) is the one place the
+host has to cut the layers itself: the box they hang in is as big as the
+frame on the layer and no bigger, and hidden while the frame is stretched
+across the layer, which they would not be. A pane hidden or kept aside by
+the host hides its layer, and the box is in it.
+
+Turned on by both ends: the host offers in the hello (`layersForPanes`,
+where its own promotion is on and its bridge can show a raster by id), and
+the pane takes the offer where its own promotion is on. So
+`REACT_X11_COCOA_PROMOTE=0` in either keeps the pane exactly as it was —
+`test/cocoa-pane-promotion.test.js` pins that, and the hole-and-layer frame,
+the raster's crossing, the declines and the teardown, over two real
+CocoaApps joined by the frame tests' loopback.
+
+**Not measured yet on a real display.** The target is the deck at rest in a
+pane painting ~0 pane frames, as it does in a window; the numbers belong
+here once `scripts/bench/sweep/htmlslides.mjs` (components repo) has been
+run against a pane.
+
 ### Video on a layer
 
 A `<video frames>` ([elements.md](../docs/elements.md#video)) is the first part

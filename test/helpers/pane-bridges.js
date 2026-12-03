@@ -273,15 +273,82 @@ export function surfaceTable({ recycleIds = false } = {}) {
   };
 }
 
+/**
+ * Core Animation's layers as a tree a test can read — `sublayers`, `props`,
+ * the IOSurface a layer shows by id — and the verbs promotion asks for: a
+ * colour space that lets it promote, the transform forms sprites want, and
+ * a raster's copy across a shared surface. What the pane-promotion tests
+ * run on, on both ends.
+ */
+function layerVerbs(iosurfaces, next) {
+  const tree = () => ({
+    layer: next(),
+    props: {},
+    sublayers: [],
+    parent: null,
+  });
+  return {
+    colorSpace: () => 'sRGB',
+    transformForms: () => [
+      'translate',
+      'rotate',
+      'scale',
+      'matrix',
+      'matrix3d',
+    ],
+    createLayer: tree,
+    createShapeLayer: () => ({ ...tree(), shape: {} }),
+    addSublayer(parent, child) {
+      if (child.parent) {
+        child.parent.sublayers = child.parent.sublayers.filter(
+          (l) => l !== child,
+        );
+      }
+      child.parent = parent;
+      // a window's root layer is the base bridge's, made with none
+      (parent.sublayers ??= []).push(child);
+    },
+    removeFromSuperlayer(layer) {
+      if (!layer.parent) return;
+      layer.parent.sublayers = layer.parent.sublayers.filter(
+        (l) => l !== layer,
+      );
+      layer.parent = null;
+    },
+    setLayerProps(layer, props) {
+      Object.assign(layer.props, props);
+    },
+    setShapeProps(layer, props) {
+      Object.assign(layer.shape, props);
+    },
+    surfaceToLayer(surface, layer) {
+      layer.contents = surface.id;
+    },
+    // the layer retains what it shows, as CALayer.contents does
+    setLayerContentsIOSurface(layer, id) {
+      const surface = iosurfaces.lookup(id);
+      if (!surface) throw new Error('IOSurfaceLookup: no surface with that id');
+      if (layer.shows) iosurfaces.drop(layer.shows);
+      layer.shows = surface;
+      layer.ioSurface = id;
+      layer.pixels = surface.pixels;
+    },
+    copySurfaceRegion(src, dst) {
+      dst.pixels = (src.of ?? src).pixels ?? `copy-of-${src.id}`;
+    },
+  };
+}
+
 /** Enough of @windowkit/appkit for a window, shared surfaces and a player,
  * recording every call. `iosurfaces` is the table both processes look a
  * shared buffer up in (`surfaceTable`); a surface's `pixels` is a stand-in
  * for what is in it, and `looked` every surface a lookup found. With
- * `players: false` the bridge has none of the player verbs, and with
- * `capture: true` it has the capture verbs (`captureVerbs`). */
+ * `players: false` the bridge has none of the player verbs, with
+ * `capture: true` it has the capture verbs (`captureVerbs`), and with
+ * `layers: true` the layer verbs (`layerVerbs`). */
 export function fakeBridge(
   iosurfaces,
-  { players = true, capture = false, tag = 1 } = {},
+  { players = true, capture = false, layers = false, tag = 1 } = {},
 ) {
   const calls = [];
   let seq = 0;
@@ -386,6 +453,11 @@ export function fakeBridge(
     });
   }
   if (capture) Object.assign(base, captureVerbs(base));
+  if (layers)
+    Object.assign(
+      base,
+      layerVerbs(iosurfaces, () => ++seq),
+    );
   return new Proxy(base, {
     get: (target, key) => {
       if (typeof key !== 'string' || key === 'then') return target[key];
