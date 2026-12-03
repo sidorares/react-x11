@@ -180,6 +180,11 @@ const plainBox = (node) =>
  * no background, no border, no shadow, no ring — overlaps nothing, however
  * big its rect; everything else is taken to paint its whole box.
  */
+/** Does a paint reach of `reach` put ink inside `rect`? Not one with no
+ *  area, wherever its corner is. */
+const inks = (reach, rect) =>
+  reach.width > 0 && reach.height > 0 && rectsOverlap(reach, rect);
+
 function paintsSomething(node) {
   if (!plainBox(node)) return true;
   const style = node.style ?? {};
@@ -967,10 +972,13 @@ export class CocoaPromotion {
    * from the cached reach without a walk.
    */
   _reaches(n, rect) {
-    if (!rectsOverlap(n._subtreeBounds(), rect)) return false;
+    // a reach with no area puts no ink anywhere, though `rectsOverlap`
+    // finds its corner inside `rect`: a 0x0 scroll box at the window's
+    // corner — `<Html>`'s key holder — read as over every layer there
+    if (!inks(n._subtreeBounds(), rect)) return false;
     if (this.promoted.has(n)) return false;
     if (drawsNothing(n)) return false;
-    if (paintsSomething(n) && rectsOverlap(n._ownPaintBounds(), rect)) {
+    if (paintsSomething(n) && inks(n._ownPaintBounds(), rect)) {
       return true;
     }
     if (n.kind === 'text') return true; // its spans are its own ink
