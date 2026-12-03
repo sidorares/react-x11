@@ -179,6 +179,7 @@
     "ws": "^8.21.1"
   },
   "allowScripts": {
+    "@windowkit/appkit": true,
     "esbuild": true,
     "fsevents": true,
     "x11-dri": true
