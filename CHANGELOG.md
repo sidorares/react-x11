@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.0](https://github.com/sidorares/react-x11/compare/v3.6.0...v3.7.0) (2026-12-03)
+
+
+### Features
+
+* **cocoa:** layer promotion in a &lt;Frame&gt; pane, its layers made by the host ([#1080](https://github.com/sidorares/react-x11/issues/1080)) ([cac80ea](https://github.com/sidorares/react-x11/commit/cac80ea468f6f8c652e06bad476a661f265c1aeb))
+
 ## [3.6.0](https://github.com/sidorares/react-x11/compare/v3.5.0...v3.6.0) (2026-12-02)
 
 
