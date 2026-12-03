@@ -247,7 +247,7 @@ Refresh needs the loader hooks above.
 The standard standalone app, over its WebSocket bridge:
 
 ```bash
-npx react-devtools                                # 1. the standalone UI
+npx --allow-scripts=electron react-devtools       # 1. the standalone UI
 REACT_X11_DEVTOOLS=1 npx tsx hello.jsx            # 2. your app, bridge on
 ```
 
