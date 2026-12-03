@@ -33,8 +33,8 @@ Commands:
                  runs them. Arguments after the file are the app's.
                  Alt+Click (Option+Click on macOS) an element to open its
                  source; REACT_X11_CLICK_TO_COMPONENT=0 turns that off.
-                 Connects to React DevTools (npx react-devtools) whenever
-                 it runs; REACT_X11_DEVTOOLS=0 turns that off.
+                 Connects to React DevTools (npx --allow-scripts=electron
+                 react-devtools) whenever it runs; REACT_X11_DEVTOOLS=0 turns that off.
   --devtools     With dev: open React DevTools too, unless one is running
                  already, and close it when the app ends.
   help           Show this help, then every REACT_X11_* environment

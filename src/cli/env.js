@@ -107,7 +107,7 @@ export const ENVIRONMENT = [
         name: 'REACT_X11_DEVTOOLS',
         value: '1|0',
         text:
-          'Connect to React DevTools (npx react-devtools). On under ' +
+          'Connect to React DevTools (npx --allow-scripts=electron react-devtools). On under ' +
           'react-x11 dev; 0 turns it off.',
       },
       {

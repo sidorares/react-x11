@@ -9,7 +9,7 @@ bridge.
 npm i -D react-devtools-core   # already a dev dep of this repo
 
 # terminal 1 — the standalone UI (listens on :8097)
-npx react-devtools
+npx --allow-scripts=electron react-devtools
 
 # terminal 2 — any app/example with the bridge enabled
 REACT_X11_DEVTOOLS=1 npm run examples:dashboard
@@ -18,9 +18,19 @@ REACT_X11_DEVTOOLS=1 npm run examples:dashboard
 Either order works: the backend retries every two seconds, so an app
 started first attaches a moment after the UI comes up. Under
 `npx react-x11 dev` the bridge is on by default wherever
-`react-devtools-core` is installed — run `npx react-devtools` and the app
+`react-devtools-core` is installed — start React DevTools and the app
 shows up, `REACT_X11_DEVTOOLS=0` turns it off — and where it is not
 installed while a UI is listening, `dev` says what to install.
+
+`--allow-scripts=electron` is there because npm 12 runs a dependency's
+install scripts only when they are allowed, and Electron's is what downloads
+its binary: without it the window never opens, and Electron reports that it
+"failed to install correctly". Older npm warns that it does not know the
+option and carries on. An earlier run without it leaves the broken install
+in npx's cache, where it is reused — delete the `~/.npm/_npx/<hash>`
+directory the error names (`react-x11 dev --devtools` prints it), then run
+again. `pnpm dlx --allow-build=electron react-devtools` is pnpm 10's
+equivalent; bun trusts Electron already.
 
 What you get:
 
@@ -74,7 +84,7 @@ _clickable_ is a standalone-side setting, with two independent routes:
   so this is the route to reach for:
 
   ```sh
-  REACT_EDITOR=cursor npx react-devtools
+  REACT_EDITOR=cursor npx --allow-scripts=electron react-devtools
   ```
 
 - **Open a URL.** ⚙ → General → "Open local files directly in your code
@@ -116,7 +126,7 @@ What an app can notice while it is on:
   the standalone app's own renderer process aborting, upstream of anything the
   app sends. Turning ⚙ → Components → "Always parse hook names for the
   selected element" off makes it intermittent rather than reliable;
-  restarting `npx react-devtools` reconnects to the app, which is unaffected.
+  restarting React DevTools reconnects to the app, which is unaffected.
 
 Design notes and maintainer notes:
 [design/devtools.md](../design/devtools.md#how-it-works-and-its-sharp-edges).

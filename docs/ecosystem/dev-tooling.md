@@ -29,7 +29,8 @@ when off.
 npm i -D react-devtools-core
 
 # terminal 1 — standalone UI, listens on :8097
-npx react-devtools
+# (npm 12 runs Electron's install script, which fetches its binary, only when allowed)
+npx --allow-scripts=electron react-devtools
 
 # terminal 2 — any app
 REACT_X11_DEVTOOLS=1 npm run examples:dashboard
@@ -117,7 +118,7 @@ loader leaves to the app:
   launched `dev`, else npm) and starts again. With no terminal to ask on, it
   prints the command and exits.
 - **It connects to [React DevTools](#react-devtools)** whenever
-  `npx react-devtools` is running, started before the app or after it —
+  React DevTools is running, started before the app or after it —
   wherever `react-devtools-core` is installed. Where it is not, and a
   DevTools UI is listening when `dev` starts, `dev` prints the install
   command. `REACT_X11_DEVTOOLS=0` turns it off.
@@ -127,7 +128,10 @@ loader leaves to the app:
   it runs the project's own `react-devtools`, or `npx react-devtools@<v>`
   for the `react-devtools-core` version the app connects with (`pnpm dlx`
   or `bunx` in projects using those) — an Electron app, about 100 MB on its
-  first run, which is why this is a flag and not the default. The window
+  first run, which is why this is a flag and not the default. The runner is
+  allowed to run Electron's install script, which npm 12 and pnpm 10 no
+  longer run unasked; where an earlier plain `npx react-devtools` left a
+  broken copy in npx's cache, `dev` names the directory to delete. The window
   it opened closes when the app ends. It asks to install
   `react-devtools-core` where it is missing, and refuses
   `REACT_X11_DEVTOOLS=0`, which would leave nothing to connect.
