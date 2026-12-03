@@ -141,7 +141,8 @@ export const ENVIRONMENT = [
         value: '<command>',
         text:
           'The editor click-to-component and the dev error window open: ' +
-          'cursor (the default), code, code-insiders, windsurf, vim, nvim. ' +
+          'cursor, code, code-insiders, windsurf, vim, nvim. Unset, the ' +
+          'editor you run from, then $VISUAL/$EDITOR, then an installed one. ' +
           'Setting it also turns click-to-component on.',
       },
       {

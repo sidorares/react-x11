@@ -150,7 +150,7 @@ loader leaves to the app:
   once the file compiles, or when you close it.
 - Clicking a line opens it in your editor, as
   [click-to-component](../click-to-component.md) does, by
-  `REACT_X11_EDITOR` (`cursor` when unset).
+  `REACT_X11_EDITOR` (found when unset — see click-to-component).
 - A throw from an event handler leaves the app running; it is only printed,
   and dispatch continues.
 

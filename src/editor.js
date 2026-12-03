@@ -5,10 +5,20 @@
 // window (a click on a frame), so the two open the same editor the same way.
 // A leaf: nothing here reaches the renderer or React DevTools.
 import { spawn } from 'node:child_process';
-import { dirname, sep } from 'node:path';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const STACK_FRAME = /^\s*at\s+(?:(.+?)\s+\()?(.+?):(\d+):(\d+)\)?\s*$/;
+// V8 prefixes a frame resumed from an `await` with `async`: `at async fn
+// (file:...)`, and — when the function has no name, the top level of a module
+// among them — `at async file:...` with no parentheses at all. The prefix is
+// read as its own token, so it lands in neither the name nor the file: as
+// part of the file it made `async file:///…` a path no URL parser accepts
+// and no editor opens, and kept a frame of this renderer from being known
+// as internal.
+export const STACK_FRAME =
+  /^\s*at\s+(?:async\s+)?(?:(.+?)\s+\()?(.+?):(\d+):(\d+)\)?\s*$/;
 
 // The frames to walk past before the JSX call site itself: React captures
 // the Error inside `jsxDEV`/`createElement`, and an element created by this
@@ -72,6 +82,15 @@ function editorUri(scheme, file, line, column) {
 
 export function openInEditor({ file, line, column }) {
   const name = editorName();
+  if (!name) {
+    console.warn(
+      `react-x11: no editor to open ${file}:${line} in — none was found ` +
+        '(no Cursor, Windsurf or VS Code installed or on PATH, and no hint in ' +
+        '$VISUAL/$EDITOR). Set REACT_X11_EDITOR to the editor you use: ' +
+        'cursor, code, code-insiders, windsurf, vim, nvim, or any registered URI scheme.',
+    );
+    return;
+  }
   let bin, args;
   if (EDITOR_CLI[name]) {
     [bin, args] = EDITOR_CLI[name](file, line, column);
@@ -118,9 +137,125 @@ export function openInEditor({ file, line, column }) {
   child.unref();
 }
 
-/** The editor `openInEditor` opens: `REACT_X11_EDITOR`, else `cursor`. */
+/**
+ * The editor `openInEditor` opens: `REACT_X11_EDITOR`, else the one
+ * `detectEditor` finds, else `null` — nothing that could open a line.
+ */
 export function editorName() {
-  return process.env.REACT_X11_EDITOR || 'cursor';
+  if (process.env.REACT_X11_EDITOR) return process.env.REACT_X11_EDITOR;
+  detected ??= { name: detectEditor() };
+  return detected.name;
+}
+let detected = null;
+
+// The GUI editors detection knows, with where each one lives when it is
+// installed: the app bundle on macOS (where the CLI shim is an optional
+// extra the user may never have added to PATH) and the CLI on PATH
+// everywhere else. Listed in the order a tie is broken in — someone with
+// both Cursor or Windsurf and VS Code installed went out of their way to
+// install the fork, so the fork is the likelier daily editor.
+const KNOWN_EDITORS = [
+  { name: 'cursor', app: 'Cursor.app', bin: 'cursor' },
+  { name: 'windsurf', app: 'Windsurf.app', bin: 'windsurf' },
+  { name: 'code', app: 'Visual Studio Code.app', bin: 'code' },
+  {
+    name: 'code-insiders',
+    app: 'Visual Studio Code - Insiders.app',
+    bin: 'code-insiders',
+  },
+];
+
+// The macOS bundle ids Launch Services leaves in `__CFBundleIdentifier` for
+// everything started from an app — so a process run in an editor's own
+// terminal knows which editor that is, with no guessing.
+const BUNDLE_IDS = {
+  'com.todesktop.230313mzl4w4u92': 'cursor',
+  'com.exafunction.windsurf': 'windsurf',
+  'com.microsoft.VSCode': 'code',
+  'com.microsoft.VSCodeInsiders': 'code-insiders',
+};
+
+/**
+ * Which editor to open a line in when REACT_X11_EDITOR names none. Asked in
+ * the order of how sure each answer is:
+ *
+ * 1. **The editor this was started from.** A terminal inside VS Code or one
+ *    of its forks says so — `TERM_PROGRAM=vscode`, which all of them set, and
+ *    paths into the app (`VSCODE_GIT_ASKPASS_NODE` and friends) or the
+ *    bundle id on macOS, which tell the forks apart.
+ * 2. **`$VISUAL`, then `$EDITOR`**, when it names an editor this knows how
+ *    to open a line in: the developer's own standing answer.
+ * 3. **An installed GUI editor**, in `KNOWN_EDITORS` order.
+ *
+ * `null` when all three come up empty: no default would open anything then,
+ * and saying so beats a URL nothing claims (which is what a fixed `cursor`
+ * default did on any machine without Cursor). The answer is cached by
+ * `editorName`, so this runs once, on the first click or error window.
+ */
+export function detectEditor({
+  env = process.env,
+  platform = process.platform,
+  exists = existsSync,
+  home = homedir(),
+} = {}) {
+  const host = fromHostEditor(env);
+  if (host) return host;
+
+  for (const value of [env.VISUAL, env.EDITOR]) {
+    const name = fromCommand(value);
+    if (name) return name;
+  }
+
+  const appDirs =
+    platform === 'darwin' ? ['/Applications', join(home, 'Applications')] : [];
+  const pathDirs = (env.PATH || '').split(delimiter).filter(Boolean);
+  const exts = platform === 'win32' ? ['.cmd', '.exe', ''] : [''];
+  for (const editor of KNOWN_EDITORS) {
+    if (appDirs.some((dir) => exists(join(dir, editor.app)))) {
+      return editor.name;
+    }
+    if (
+      pathDirs.some((dir) =>
+        exts.some((ext) => exists(join(dir, editor.bin + ext))),
+      )
+    ) {
+      return editor.name;
+    }
+  }
+  return null;
+}
+
+function fromHostEditor(env) {
+  const bundle = BUNDLE_IDS[env.__CFBundleIdentifier];
+  if (bundle) return bundle;
+  if (env.TERM_PROGRAM !== 'vscode') return null;
+  // every fork sets TERM_PROGRAM=vscode; the paths it hands its terminal
+  // point into its own install, which is where the fork's name is
+  const where = [
+    env.VSCODE_GIT_ASKPASS_NODE,
+    env.VSCODE_GIT_ASKPASS_MAIN,
+    env.VSCODE_IPC_HOOK_CLI,
+    env.GIT_ASKPASS,
+  ]
+    .filter(Boolean)
+    .join('\n')
+    .toLowerCase();
+  if (where.includes('cursor')) return 'cursor';
+  if (where.includes('windsurf')) return 'windsurf';
+  if (where.includes('insiders')) return 'code-insiders';
+  return 'code';
+}
+
+// `$EDITOR` is a command line — `code --wait`, `/usr/local/bin/nvim` — so
+// its program's base name is what is matched. One this module cannot open a
+// line in (`nano`, `emacs`) is passed over rather than guessed at.
+function fromCommand(value) {
+  const program = String(value ?? '')
+    .trim()
+    .split(/\s+/)[0];
+  if (!program) return null;
+  const name = basename(program).replace(/\.(exe|cmd)$/i, '');
+  return EDITOR_CLI[name] || EDITOR_SCHEMES[name] ? name : null;
 }
 
 /**

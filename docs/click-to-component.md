@@ -51,10 +51,21 @@ With React DevTools attached as well (`REACT_X11_DEVTOOLS=1`, see
 DevTools tree — one click to the source _and_ to its props. Nothing changes
 when DevTools is absent, which is the usual case.
 
-`REACT_X11_EDITOR` picks the editor (`cursor` by default): `code`,
-`code-insiders`, `windsurf`, `vim`, `nvim`, or any other value, treated as a
-custom URI scheme. `react-x11 dev`'s error window opens a line the same way,
-through the same variable.
+`REACT_X11_EDITOR` picks the editor: `cursor`, `code`, `code-insiders`,
+`windsurf`, `vim`, `nvim`, or any other value, treated as a custom URI scheme.
+Unset, the editor is found rather than assumed, in this order:
+
+1. the editor whose terminal the app was started from — VS Code, Cursor,
+   Windsurf or VS Code Insiders;
+2. `$VISUAL`, then `$EDITOR`, when it names one of the editors above
+   (`code --wait` counts as `code`);
+3. an installed GUI editor — the app bundle on macOS, the CLI on `PATH`
+   elsewhere — preferring Cursor, then Windsurf, then VS Code, then Insiders.
+
+When none of those turns one up, a click prints a warning asking for
+`REACT_X11_EDITOR` instead of opening a URL nothing claims. `react-x11 dev`'s
+error window opens a line the same way, through the same variable, and its
+footer names the editor it found.
 
 ## How it works
 
@@ -82,7 +93,8 @@ Design notes: [design/click-to-component.md](../design/click-to-component.md#how
   in production builds).
 - The editor is launched detached, so a failure is only visible as a
   warning: an editor whose URI scheme nothing claims (`REACT_X11_EDITOR`
-  naming an editor that isn't installed) prints
+  naming an editor that isn't installed, or one whose URL handler was never
+  registered) prints
   `click-to-component — \`open cursor://...\` exited 1` next to the
   resolved location rather than silently doing nothing.
 - A node's `_reactFiber` is only refreshed on mount, not on every update —

@@ -346,10 +346,12 @@ export function ErrorWindow({ failure, title, onCloseRequest }) {
       (info.kind === 'compile'
         ? 'Fix it and save: this window goes once the file compiles. '
         : 'Fix it and save: the app is mounted again on the next reload. ') +
-        `Click a line to open it in ${editor}` +
-        (process.env.REACT_X11_EDITOR
-          ? '.'
-          : '; REACT_X11_EDITOR names another editor.'),
+        (!editor
+          ? 'No editor was found to open a line in; set REACT_X11_EDITOR to yours.'
+          : `Click a line to open it in ${editor}` +
+            (process.env.REACT_X11_EDITOR
+              ? '.'
+              : '; REACT_X11_EDITOR names another editor.')),
     ),
   );
 
