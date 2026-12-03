@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.1](https://github.com/sidorares/react-x11/compare/v3.7.0...v3.7.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **cocoa:** a subtree that draws nothing covers no promoted node ([#1082](https://github.com/sidorares/react-x11/issues/1082)) ([c355d27](https://github.com/sidorares/react-x11/commit/c355d27fe8ea77b8d1cdbe1a71fe7339a9d71fe0))
+
 ## [3.7.0](https://github.com/sidorares/react-x11/compare/v3.6.0...v3.7.0) (2026-12-03)
 
 
