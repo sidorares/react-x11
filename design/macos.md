@@ -2038,7 +2038,16 @@ layout and before the damage is taken (`window.prepareFrame`, feature-
 detected like `presentFrame`): whatever it moves onto or off a layer
 claims the bitmap under it in that same frame, so a node is never painted
 at its target before a declined animation restarts from its start, and a
-demoted node is back in the bitmap in the frame its layer goes. A
+demoted node is back in the bitmap in the frame its layer goes. Its layer
+comes down only with that bitmap, though (`CocoaPromotion.takeDown`): the
+frame's layer changes are committed before it paints, and the bitmap reaches
+the screen only when the window presents after the paint. A layer removed
+with the others left a blank where it was for as long as the paint took — a
+whole slide of an `<Html>` deck at the end of each transition, 12ms of
+repaint. So a node demoted, a part given back and a pane's thumbs come down
+in the transaction the window flips the bitmap in, or at once where no
+present is coming. A `<Frame>` pane needs none of this: its layer verbs go
+out with its present already, and the host applies both in one transaction. A
 promoted node's own claims — a retarget, a hover flip, a caption changing
 inside it — are answered on the layer and cost the bitmap nothing: the
 `noteInvalidate` channel the layer presenter listens on answers `true`,

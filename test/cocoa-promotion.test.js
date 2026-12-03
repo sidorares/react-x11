@@ -162,9 +162,28 @@ test('the render server reporting the end leaves the layer for the grace, then o
   // the grace runs out
   m.promotion.releaseIdle();
   await tick();
-  m.frame();
-  assert.equal(m.frames.count, frames + 2, 'one frame for the release');
+  m.app._tickFrames();
   assert.equal(node._promoted, false);
+  // up while the bitmap that paints the node again is not on glass, and
+  // down with the present, in the transaction that flips it
+  assert.notEqual(layer.parent, null, 'the layer is up until the present');
+  const from = m.native.calls.length;
+  m.app._presentAll();
+  const names = m.native.calls.slice(from).map((c) => c.name);
+  const removed = m.native.calls.findIndex(
+    (c, i) =>
+      i >= from && c.name === 'removeFromSuperlayer' && c.args[0] === layer,
+  );
+  assert.ok(removed >= 0, `removed in the present: ${names}`);
+  assert.ok(
+    names.indexOf('txBegin') < removed - from &&
+      names.indexOf('txCommit') > removed - from &&
+      names.some(
+        (n) => n === 'setLayerContentsIOSurface' || n === 'surfaceToLayer',
+      ),
+    `in the flip's transaction: ${names}`,
+  );
+  assert.equal(m.frames.count, frames + 2, 'one frame for the release');
   assert.equal(layer.parent, null, 'the layer is off the root');
   assert.equal(m.promotion.promoted.size, 0);
   assert.equal(fillsOf(m.native, rect), 2, 'painted back in, at the model');

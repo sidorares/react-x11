@@ -550,6 +550,83 @@ test('a part that comes to be overlapped leaves its layer in the frame that find
   assert.equal(m.app._animationEnds.size, 0, 'its animation forgotten');
 });
 
+/** The calls from the last `txBegin` before `index` to the `txCommit` that
+ *  closes it, by name. */
+function transactionAround(calls, index) {
+  let begin = index;
+  let depth = 0;
+  for (; begin >= 0; begin--) {
+    const name = calls[begin].name;
+    if (name === 'txCommit') depth++;
+    else if (name === 'txBegin' && depth-- === 0) break;
+  }
+  let end = index;
+  depth = 0;
+  for (; end < calls.length; end++) {
+    const name = calls[end].name;
+    if (name === 'txBegin') depth++;
+    else if (name === 'txCommit' && depth-- === 0) break;
+  }
+  if (begin < 0 || end === calls.length) return null;
+  return calls.slice(begin, end + 1).map((c) => c.name);
+}
+
+test('a part given back keeps its layer up until the bitmap that draws it again is presented, and both reach the screen in one commit', async (t) => {
+  const { m, node } = await shown(
+    t,
+    [stage()],
+    [part('a', A, { animations: [fade] })],
+  );
+  const state = stateOf(m, node, 'a');
+  assert.ok(state, 'lifted');
+  const paints = node.paints.length;
+  reoffer(node, null);
+  // the frame: decided, told and painted, and not yet presented
+  m.app._tickFrames();
+  assert.equal(stateOf(m, node, 'a'), undefined, 'given back');
+  assert.ok(node.paints.length > paints, 'that frame painted the element');
+  assert.deepEqual(node.paints.at(-1), ['a'], 'and drew the part');
+  assert.equal(
+    state.layer.parent,
+    rootLayer(m),
+    'its layer is up while the bitmap that draws it is not on glass',
+  );
+  const from = m.native.calls.length;
+  m.app._presentAll();
+  assert.equal(state.layer.parent, null, 'down with the present');
+  const calls = m.native.calls;
+  const removed = calls.findIndex(
+    (c, i) =>
+      i >= from &&
+      c.name === 'removeFromSuperlayer' &&
+      c.args[0] === state.layer,
+  );
+  assert.ok(removed >= 0, 'removed in the present');
+  const tx = transactionAround(calls, removed);
+  assert.ok(tx, 'inside a transaction');
+  assert.ok(
+    tx.includes('setLayerContentsIOSurface') || tx.includes('surfaceToLayer'),
+    `the one the bitmap is flipped in: ${tx}`,
+  );
+
+  // a part given back that showed nothing claims nothing, and a frame that
+  // paints nothing presents nothing: its layer comes down at the present
+  // that is not coming
+  const { m: m2, node: node2 } = await shown(
+    t,
+    [stage()],
+    [part('a', A, { clip: { x: 300, y: 200, width: 10, height: 10 } })],
+  );
+  const hidden = stateOf(m2, node2, 'a');
+  assert.ok(hidden, 'kept on its layer, showing nothing');
+  assert.equal(hidden.extent, null);
+  reoffer(node2, null);
+  m2.frame();
+  assert.equal(stateOf(m2, node2, 'a'), undefined, 'given back');
+  const top = hidden.outerBox ?? hidden.box ?? hidden.layer;
+  assert.equal(top.parent, null, 'down, with no present to wait for');
+});
+
 test('an element that fades, or one inside a fade, keeps its parts: a layer would be outside the group', async (t) => {
   {
     const { m, node } = await shown(t, stage({ opacity: 0.5 }), [part('a', A)]);

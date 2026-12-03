@@ -1180,7 +1180,14 @@ export class CocoaWindow {
    */
   present() {
     const started = performance.now();
-    if (!this._presentNow()) return;
+    if (!this._presentNow()) {
+      // layers held for a present that is not coming come down now; one
+      // that is only held back waits for it (`CocoaPromotion.takeDown`)
+      if (!this._dirty || this.destroyed || !this._surface) {
+        this._promotion?.releaseTakeDowns();
+      }
+      return;
+    }
     this._reactX11Node?._notePresentCost?.(performance.now() - started);
   }
 
@@ -1244,13 +1251,17 @@ export class CocoaWindow {
    * bridge's own transaction has them.
    */
   _flip(apply) {
-    if (!this.app._threaded) return apply();
+    // the layers whose content this frame painted back into the bitmap
+    // come down with it, in one commit (`CocoaPromotion.takeDown`)
+    const takeDowns = this._promotion?.holdsTakeDowns() ?? false;
+    if (!this.app._threaded && !takeDowns) return apply();
     const native = this._native;
     native.txBegin({ disableActions: true });
     try {
+      if (takeDowns) this._promotion.releaseTakeDowns();
       return apply();
     } finally {
-      native.txCommit(this._frameSize());
+      native.txCommit(this.app._threaded ? this._frameSize() : undefined);
     }
   }
 

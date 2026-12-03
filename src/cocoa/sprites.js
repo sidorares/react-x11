@@ -891,10 +891,14 @@ export class SpriteLayers {
    *  forgotten, and the bitmap under where it could be repaints with the
    *  element drawing it again. */
   _drop(state, root) {
-    state.lift?.release();
-    this.native.removeFromSuperlayer(
-      state.outerBox ?? state.box ?? state.layer,
-    );
+    // up until the bitmap that draws it again is presented (`takeDown`)
+    const lift = state.lift;
+    const layer = state.outerBox ?? state.box ?? state.layer;
+    this.promotion.takeDown(() => {
+      lift?.release();
+      this.native.removeFromSuperlayer(layer);
+    });
+    // the layer keeps its own copy of what it shows
     state.raster.release(this.native);
     for (const run of state.runs.values()) this._ends().delete(run.caId);
     state.runs.clear();
