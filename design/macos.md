@@ -1966,7 +1966,10 @@ subtree that is itself promoted is on a layer above and does not count,
 nor does one that draws nothing — `visibility: 'hidden'`, or `opacity: 0`
 with no fade under way, the form control a slide deck hides over every
 slide; it is asked again every frame, so one that starts to show takes the
-node off its layer before it does),
+node off its layer before it does, nor one whose reach has no area, which
+an overlap test takes for ink wherever its corner falls: `<Html>`'s 0x0
+key holder, a scroll box at the window's corner, kept every slide of a
+deck off its layer),
 no ancestor's border ring or focus ring (both are painted after the
 children), and no ancestor that fades, because the layer would not fade
 with it: a box inside a faded box stays in the

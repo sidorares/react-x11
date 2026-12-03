@@ -450,6 +450,26 @@ test('a later subtree that draws nothing covers nothing: at opacity 0 or hidden 
   }
 });
 
+test('a later subtree with no area covers nothing, wherever its corner is: a 0x0 scroll box leaves the node its layer, a 1x1 one does not', async () => {
+  // <Html>'s key holder: a 0x0 scroll box beside the document, holding a
+  // 0x0 child that can take focus, its corner inside the node's reach
+  const holder = (size) =>
+    kbox(
+      'b',
+      at(30, 20, size, size, { overflow: 'scroll' }),
+      h('box', { focusable: true, style: { width: 0, height: 0 } }),
+    );
+  for (const [size, promoted] of [
+    [0, true],
+    [1, false],
+  ]) {
+    const m = await mountCocoa([kbox('a', pulse), holder(size)]);
+    const node = m.node.children[0];
+    assert.equal(node._promoted, promoted, `${size}x${size}`);
+    cleanupCocoa();
+  }
+});
+
 test('a subtree at opacity 0 that starts to draw takes the node off its layer in the frame it shows', async () => {
   const over = (style) =>
     kbox('b', at(20, 15, 40, 20, { backgroundColor: '#000000', ...style }));
