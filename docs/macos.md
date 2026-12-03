@@ -465,6 +465,18 @@ A node that stops qualifying returns to the bitmap in the frame that finds
 it, and its animation carries on on the frame clock from where it was. A
 scrollbar thumb over promoted rows goes on a layer of its own.
 
+**In a `<Frame>` pane** the same rules decide, and the host makes the layers:
+a pane process runs no AppKit, so its promoted nodes and lifted parts stand on
+layers the host hangs over the pane's frame, and their animations run in the
+host's render server. Both apps have to have promotion on —
+`REACT_X11_COCOA_PROMOTE=0` in either keeps the pane's animations on its frame
+clock, as before. Two things a window has that a pane does not: a part whose
+content is a source (a `<video>`'s frames) is drawn by its element, and a pane
+drawn at another scale than its window's — a `<box scale>` around the
+`<Frame>` — keeps everything in its bitmap. While the host window is resized
+faster than the pane can repaint, and the host stretches the pane's last frame
+to fill it, the layers are hidden until a frame of the new size lands.
+
 It costs a frame to start, one to come back a second after the last
 animation ends, and meanwhile a CALayer, plus for a node with children a
 bitmap the size of their reach. `cocoa: { promote: false }` or

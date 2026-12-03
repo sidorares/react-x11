@@ -539,6 +539,9 @@ export function Frame({
       // and whether it captures for it — its cameras, microphones, audio
       // out and screen, which are the host's to own (panecapture.js)
       ...(paneApp?.capturesForPanes && { capture: paneApp.capturesForPanes }),
+      // and whether it makes the layers the pane's animations run on, and
+      // what its bridge takes for them (src/cocoa/panelayers.js)
+      ...(paneApp?.layersForPanes && { layers: paneApp.layersForPanes }),
     });
 
     // The watchdog. A pane whose event loop is stuck stays `running`, is
@@ -957,6 +960,10 @@ function PaneHostView({
       } else if (msg?.type === 'pane-present') {
         host.setRect(node.abs);
         host.present(msg.id, msg);
+      } else if (msg?.type === 'pane-layers') {
+        // what a frame that presented nothing, or no frame, did to the
+        // pane's layers (src/cocoa/panelayers.js)
+        host.layers?.(msg);
       } else if (msg?.type === 'pane-sized') {
         // the pane has painted the rect it was last sent: the newest one
         // waiting goes now, and from here on one is out at a time

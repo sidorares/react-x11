@@ -16,6 +16,7 @@
 // app's rung (`HostedCapture`, src/cocoa/panecapture.js).
 import { now } from '../nodes/animation.js';
 import { HostedCapture } from './panecapture.js';
+import { HostedLayers } from './panelayers.js';
 import { HostedPlayer } from './paneplayer.js';
 import { withoutActions } from './quiet.js';
 
@@ -404,17 +405,90 @@ export class CocoaPaneHost extends PaneLayer {
     this._players = new Map();
     /** @type {HostedCapture | null} the pane's capture, once it asks */
     this._capture = null;
+    /** @type {HostedLayers | null} the layers the pane's animations run on,
+     *  once it sends any (src/cocoa/panelayers.js) */
+    this._hosted = null;
   }
 
   /**
    * The pane's own present, scanned out (`PaneLayer.present`), and the pane
    * told: whatever the buffer it named holds is the layer's now, or was
    * dropped, so the pane may free it (`CocoaPaneWindow._releaseRing`).
+   *
+   * With what the frame did to the pane's layers, in the same transaction
+   * as the flip: a node going onto a layer is a hole in the frame, and one
+   * coming off is painted back into it, and either shown a refresh apart
+   * from its layer is a hole on glass or a node drawn twice.
    */
   present(iosurfaceId, size = null) {
-    const shown = super.present(iosurfaceId, size);
+    const batch = size?.layers ?? null;
+    if (!batch || this.destroyed) {
+      const shown = super.present(iosurfaceId, size);
+      this._syncLayersBox();
+      this._acknowledge(size?.seq, null);
+      return shown;
+    }
+    const native = this._native;
+    let shown = false;
+    native.txBegin({ disableActions: true });
+    try {
+      this._hostedLayers().apply(batch);
+      shown = super.present(iosurfaceId, size);
+      this._syncLayersBox();
+    } finally {
+      native.txCommit();
+    }
     this._acknowledge(size?.seq, null);
     return shown;
+  }
+
+  /** `pane-layers`: what a frame that presented nothing — or something
+   *  outside a frame, an animation cancelled — did to the pane's layers. */
+  layers(msg) {
+    if (this.destroyed) return;
+    this._hostedLayers().apply(msg);
+    this._syncLayersBox();
+  }
+
+  setRect(rect) {
+    super.setRect(rect);
+    this._syncLayersBox();
+  }
+
+  _hostedLayers() {
+    // made with actions off: a bare addSublayer fades the box in
+    this._hosted ??= withoutActions(
+      this._native,
+      () => new HostedLayers(this.app, this.layer, (m) => this._send?.(m)),
+    );
+    return this._hosted;
+  }
+
+  /**
+   * Where the pane's layers may show (`HostedLayers.setBox`): as much of the
+   * layer as the frame on it covers, at its size from the top left — and
+   * nowhere while the frame is stretched across the layer instead
+   * (`_anchoredNow`), or both ways (`_stretch`), since a layer is placed in
+   * the pane's points and would stand where the stretched frame does not.
+   */
+  _syncLayersBox() {
+    const hosted = this._hosted;
+    const rect = this._rect;
+    if (!hosted || !rect || this.destroyed) return;
+    const s = this.wnd.scale ?? 1;
+    const frame = this._frame ?? rect;
+    const stretch = this._stretch();
+    const wider = frame.width !== rect.width;
+    const taller = frame.height !== rect.height;
+    const hidden =
+      stretch === 'always' ? wider || taller : wider && !this._anchoredNow();
+    withoutActions(this._native, () =>
+      hosted.setBox(
+        Math.min(frame.width, rect.width) / s,
+        Math.min(frame.height, rect.height) / s,
+        hidden,
+      ),
+    );
   }
 
   /** `pane-shown`: the host has looked up the presents to `seq` of the
@@ -662,6 +736,11 @@ export class CocoaPaneHost extends PaneLayer {
     // and a pane that crashed on a call leaves no camera light on
     this._capture?.release();
     this._capture = null;
+    // and its layers go with the layer they hang from
+    if (this._hosted) {
+      withoutActions(this._native, () => this._hosted.destroy());
+      this._hosted = null;
+    }
     super.destroy();
   }
 }

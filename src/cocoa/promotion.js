@@ -308,13 +308,22 @@ function reachOf(node) {
  * the `prepareFrame` seam in nodes/window/flush.js — after layout, before the damage is taken.
  */
 export class CocoaPromotion {
-  constructor(window) {
+  /**
+   * `native` and `rootLayer` are the bridge the layers are made on and the
+   * layer they hang from: the window's own, or — in a `<Frame>` pane, which
+   * runs no AppKit — a bridge whose layer verbs the host replays under the
+   * pane's layer (src/cocoa/panelayers.js).
+   */
+  constructor(
+    window,
+    { native = window._native, rootLayer = window._layer } = {},
+  ) {
     this.window = window;
-    this.native = window._native;
+    this.native = native;
     this.scale = window.scale;
     this.app = window.app;
     this.fonts = window.app.fonts;
-    this.rootVisual = { layer: window._layer };
+    this.rootVisual = { layer: rootLayer };
     this.promoted = new Map(); // node -> { visual, content, dirty }
     // nodes whose animation was taken and have no layer yet: the frame
     // decides, against the scene as laid out

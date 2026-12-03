@@ -803,6 +803,9 @@ export class SpriteLayers {
    *  a camera's presentation (src/cocoa/capture.js), while no other part
    *  holds the one layer its session shows into. */
   _canShow(contents) {
+    // a pane's layers are the host's, and a source shows itself on a layer
+    // of this process: its element draws it (src/cocoa/panelayers.js)
+    if (this.native.remoteLayers === true) return false;
     if (showsItself(contents)) {
       return !contents.released && contents.liftable !== false;
     }

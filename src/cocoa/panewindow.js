@@ -20,6 +20,8 @@
 // presents, naming the window, and an NSWindow the host makes for it
 // (src/cocoa/panehost.js), because nothing in a pane process runs AppKit.
 import { BackendContext2D } from '../backend/context2d.js';
+import { RemoteLayers, canSendLayers } from './panelayers.js';
+import { CocoaPromotion } from './promotion.js';
 
 // How long a pane counts on the host's `pane-shown` for a present before it
 // stops waiting for one (`_answerOverdue`). A host that is only busy answers
@@ -103,7 +105,111 @@ export class CocoaPaneWindow {
     // what the app's window map keys this window by, and the id the host
     // names it by in a pane-event (`CocoaApp.attachPaneChannel`)
     this._key = this.windowId;
+    // Layer promotion, made by the host for the pane (`_enableLayers`,
+    // src/cocoa/panelayers.js): the promotion, the bridge it makes layers
+    // on, and whether a frame has begun that has not presented yet — whose
+    // batch goes with its present, not ahead of it.
+    this._promotion = null;
+    this._remote = null;
+    this._framing = false;
+    this._layersOwed = false;
     app._registerWindow(this);
+  }
+
+  // --- layer promotion, the host's layers ---------------------------------
+
+  /**
+   * The promotion hooks a `CocoaWindow` has (src/cocoa/window.js), over a
+   * bridge whose layers the host makes under the pane's layer
+   * (`RemoteLayers`): where the host said it would (`layersForPanes`, in
+   * the hello), where promotion is on here, and where the pane's own scale
+   * is the one its frames are shown at — a `<box scale>` around the
+   * `<Frame>` draws the pane at another, and a layer's points would not be
+   * the bitmap's. Anything else declines, which is always safe: the pane
+   * draws everything, as it did before there was any of this.
+   */
+  _enableLayers() {
+    const app = this.app;
+    if (this.destroyed || this._promotion) return;
+    if (!app._promote || !app._paneLayers || app._presenterMode === 'layers') {
+      return;
+    }
+    if (!canSendLayers(this._native) || this.scale !== app.scale) return;
+    // one for the window's life, so what a promotion before this one took
+    // down still goes, and its layer ids are never reused
+    const remote = (this._remote ??= new RemoteLayers(
+      this._native,
+      app._paneLayers,
+      () => this._layersQueued(),
+    ));
+    const promotion = new CocoaPromotion(this, {
+      native: remote.native,
+      rootLayer: remote.root,
+    });
+    this._promotion = promotion;
+    this.animateNode = (node, prop, entry) =>
+      promotion.animate(node, prop, entry);
+    this.cancelNodeAnimation = (node, prop) => promotion.cancel(node, prop);
+    this.wouldAnimateNode = (node) => promotion.wouldTake(node);
+    this.noteInvalidate = (damage, layoutChanged) =>
+      promotion.noteInvalidate(damage, layoutChanged);
+    this.prepareFrame = (root, layoutRan) => {
+      // this frame's batch goes with its present
+      this._framing = true;
+      promotion.frame(root, layoutRan);
+    };
+    this.spritesChanged = () => this._reactX11Node?._scheduleFrame();
+  }
+
+  /**
+   * Back to drawing everything: the layers taken down, what ran on them
+   * handed back, and the whole pane painted again — a node coming off its
+   * layer here claims nothing, and the bitmap has holes where they were.
+   */
+  _disableLayers() {
+    const promotion = this._promotion;
+    if (!promotion) return;
+    this._promotion = null;
+    for (const hook of [
+      'animateNode',
+      'cancelNodeAnimation',
+      'wouldAnimateNode',
+      'noteInvalidate',
+      'prepareFrame',
+      'spritesChanged',
+    ]) {
+      delete this[hook];
+    }
+    promotion.destroy();
+    // the layers' removal goes with the frame that paints the holes over
+    this._framing = true;
+    const node = this._reactX11Node;
+    if (node && !node.destroyed) node.invalidate(false, null, 'resize');
+    else this._postLayers();
+  }
+
+  /** A batch has something in it: one made outside a frame goes on its own
+   *  once the turn is over, and one a frame made goes with its present. */
+  _layersQueued() {
+    if (this._layersOwed) return;
+    this._layersOwed = true;
+    queueMicrotask(() => {
+      this._layersOwed = false;
+      if (!this._framing) this._postLayers();
+    });
+  }
+
+  /** The batch so far as a message of its own, where it is not held back
+   *  with a frame (`_holdPresent`). */
+  _postLayers(force = false) {
+    if (!this._remote || (this._holdPresent && !force)) return;
+    const batch = this._remote.take();
+    if (batch) this._post({ type: 'pane-layers', ...batch });
+  }
+
+  /** The host has applied the batches to `seq` (`pane-layers-shown`). */
+  _layersShown(seq) {
+    this._remote?.shown(seq);
   }
 
   // --- the channel-facing half --------------------------------------------
@@ -136,6 +242,13 @@ export class CocoaPaneWindow {
     const moved =
       screen != null && (screen.x !== this.x || screen.y !== this.y);
     const resized = w !== this.width || h !== this.height;
+    // promotion is made at a scale, and only at the one the host shows the
+    // pane's frames at (`_enableLayers`)
+    if (this.scale !== this._layersScale) {
+      this._layersScale = this.scale;
+      if (this._promotion) this._disableLayers();
+      this._enableLayers();
+    }
     // The host sends the next rect when this one is painted (`pane-sized`,
     // src/frame/index.js): one that changes no size is painted already.
     if (resized) this._owesSized = true;
@@ -641,8 +754,13 @@ export class CocoaPaneWindow {
 
   /** Flip and tell the host, instead of touching any layer of our own. */
   present() {
-    if (!this._dirty || !this._ring || this.destroyed) return;
-    if (this._holdPresent) return;
+    if (this.destroyed) return;
+    this._framing = false;
+    if (!this._dirty || !this._ring || this._holdPresent) {
+      // a frame that painted nothing still sends what it did to the layers
+      this._postLayers();
+      return;
+    }
     this._dirty = false;
     const shown = this._ring[this._drawIndex];
     this._native.surfaceUnlock(shown.handle);
@@ -657,12 +775,16 @@ export class CocoaPaneWindow {
     this._surface = null;
     // last: the answer runs a held frame (`_shown`), which must find this
     // present made
+    // and this frame's layers, which the host applies in the transaction
+    // it flips the buffer in (src/cocoa/panelayers.js)
+    const layers = this._remote?.take();
     this._post({
       type: 'pane-present',
       seq: this._seq,
       id: shown.iosurfaceId,
       width: this.width,
       height: this.height,
+      ...(layers && { layers }),
     });
     // and the size the host last sent is on screen (`pane-sized`)
     if (this._owesSized) {
@@ -679,6 +801,13 @@ export class CocoaPaneWindow {
     if (this.destroyed) return;
     this.destroyed = true;
     this.app._unregisterWindow(this);
+    if (this._promotion) {
+      this._promotion.destroy();
+      this._promotion = null;
+      this._postLayers(true);
+    }
+    this._remote?.destroy();
+    this._remote = null;
     clearTimeout(this._pollTimer);
     this._pollTimer = null;
     this._releaseRing();
