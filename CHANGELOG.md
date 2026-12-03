@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.7.4](https://github.com/sidorares/react-x11/compare/v3.7.3...v3.7.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **cli:** let npx run Electron's install script for --devtools under npm 12 ([#1089](https://github.com/sidorares/react-x11/issues/1089)) ([31735e6](https://github.com/sidorares/react-x11/commit/31735e646424998260a936717435060ac2612282))
+* **dev:** point a bare-string error at its component, name the version a hand-over runs, offer a missing file ([#1090](https://github.com/sidorares/react-x11/issues/1090)) ([fa7406b](https://github.com/sidorares/react-x11/commit/fa7406bbca807a1e142653e09b67cba654955772))
+
 ## [3.7.3](https://github.com/sidorares/react-x11/compare/v3.7.2...v3.7.3) (2026-12-03)
 
 

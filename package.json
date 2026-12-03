@@ -1,6 +1,6 @@
 {
   "name": "react-x11",
-  "version": "3.7.3",
+  "version": "3.7.4",
   "description": "react renderer with X11 as a target",
   "main": "./src/index.js",
   "bin": {
@@ -177,12 +177,6 @@
     "tsx": "^4.23.1",
     "typescript": "^7.0.2",
     "ws": "^8.21.1"
-  },
-  "allowScripts": {
-    "@windowkit/appkit": true,
-    "esbuild": true,
-    "fsevents": true,
-    "x11-dri": true
   },
   "type": "module",
   "exports": {
