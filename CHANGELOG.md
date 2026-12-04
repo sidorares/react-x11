@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.6](https://github.com/sidorares/react-x11/compare/v3.7.5...v3.7.6) (2026-12-04)
+
+
+### Bug Fixes
+
+* **dev:** an excerpt click opens the column clicked on a 2x display, at the start of the token ([#1097](https://github.com/sidorares/react-x11/issues/1097)) ([bd23f5b](https://github.com/sidorares/react-x11/commit/bd23f5bb902516a36115ec9f8eaf47fa68428fb0))
+
 ## [3.7.5](https://github.com/sidorares/react-x11/compare/v3.7.4...v3.7.5) (2026-12-04)
 
 
