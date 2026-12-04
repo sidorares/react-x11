@@ -36,11 +36,17 @@ function firstLine(text) {
 }
 
 /**
- * The source lines around `line` (1-based) of `file`: `{ number, text,
- * spans, at }` each, `at` marking the one that threw and `spans` the line's
- * syntax colouring (src/cli/highlight.js). Null when the file cannot be read.
+ * The source lines around `line` (1-based) of `file`, `above` of them before
+ * it and `below` after: `{ number, text, spans, at }` each, `at` marking
+ * `line` itself and `spans` the line's syntax colouring
+ * (src/cli/highlight.js). Null when the file cannot be read.
  */
-function excerptOf(file, line) {
+export function excerptOf(
+  file,
+  line,
+  above = CONTEXT_ABOVE,
+  below = CONTEXT_BELOW,
+) {
   let source;
   try {
     source = readFileSync(file, 'utf8');
@@ -49,8 +55,8 @@ function excerptOf(file, line) {
   }
   const lines = source.split('\n').map((text) => text.replace(/\r$/, ''));
   if (line < 1 || line > lines.length) return null;
-  const from = Math.max(1, line - CONTEXT_ABOVE);
-  const to = Math.min(lines.length, line + CONTEXT_BELOW);
+  const from = Math.max(1, line - above);
+  const to = Math.min(lines.length, line + below);
   // from the top: a comment opened above the excerpt colours what is in it
   const spans = highlightLines(lines.slice(0, to));
   const excerpt = [];
@@ -194,14 +200,14 @@ export function describeError(failure, cwd = process.cwd()) {
   };
 }
 
-const mono = { fontFamily: '$monoFamily', fontSize: 12 };
+export const mono = { fontFamily: '$monoFamily', fontSize: 12 };
 
 /**
  * A row that opens a source line: drawn pressed on the press and hovered
  * under the pointer, because a click that opens another application takes a
  * moment to show anything of its own.
  */
-function SourceLink({ target, openSource, children }) {
+export function SourceLink({ target, openSource, children }) {
   const open = () => openSource(target);
   return h(
     'box',
@@ -323,7 +329,7 @@ function ExcerptLine({ file, line, width, openSource }) {
   );
 }
 
-function Excerpt({ file, excerpt, column, openSource }) {
+export function Excerpt({ file, excerpt, column, openSource }) {
   const width = String(excerpt[excerpt.length - 1].number).length;
   const rows = [];
   for (const line of excerpt) {

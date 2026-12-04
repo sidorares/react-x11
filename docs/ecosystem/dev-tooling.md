@@ -174,6 +174,26 @@ loader leaves to the app:
 - A throw from an event handler leaves the app running; it is only printed,
   and dispatch continues.
 
+**An app that renders nothing is told so.** A default export that returns
+`null` or `undefined` throws nothing, so without this it starts with no
+window at all. If a second after the start, or after a save, nothing of the
+app's is on screen, a window titled `app.jsx — nothing rendered` says which
+component it was and where it is declared (each token of it opens in your
+editor, like the error window's excerpt), the likely reason — a function
+body with JSX in it and no `return` — what a component that shows something
+returns, and a link to the getting-started guide. With `--devtools` it also
+says what such a component looks like in React DevTools: in the tree, with
+nothing under it. The same reason is printed. The window goes by itself as
+soon as the app renders something. An app with no window on purpose (a tray
+icon, a background task) closes it: the app keeps running, and the window
+does not come back until the app has rendered something and then nothing
+again.
+
+In React DevTools, every tree sits in `ReactX11App.Provider`: the renderer's
+own context, which `useApp()` reads. The ⚠ beside it means the tree is not
+in `<StrictMode>`, which `dev` does not add (see
+[React features](../react-features.md)).
+
 Stack lines point at the source's own lines (`dev` turns source maps on).
 Arguments after the file are the app's: `react-x11 dev app.jsx --size large`
 gives the app the `process.argv` that `node app.jsx --size large` would.

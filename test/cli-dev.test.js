@@ -302,6 +302,74 @@ test(
   },
 );
 
+const EMPTY_WINDOW = 'app.jsx — nothing rendered';
+
+/** A default export that forgot its `return`: a body with JSX and none. */
+const FORGOT_RETURN = `import React from 'react';
+
+export default function App() {
+  <box style={{ width: 60, height: 24 }} />;
+}
+`;
+
+test(
+  'an app that renders nothing is told why in a window, and the save that fixes it replaces it',
+  { skip },
+  async () => {
+    const s = devSession({ 'app.jsx': FORGOT_RETURN });
+    try {
+      await s.next(
+        /DEV App has JSX in it but no `return`, so it returns `undefined`\..* \(app\.jsx:3:\d+\)/,
+        'the reason, and where App is',
+      );
+      await s.next(WINDOWS(EMPTY_WINDOW), 'the empty window');
+      await s.write('app.jsx', component({ version: 'v2' }));
+      // in the dev window, the empty one beside it until the next check
+      assert.ok((await s.next(RENDER('v2')))[2].startsWith(DEV_WINDOW));
+      await s.next(WINDOWS(APP_WINDOW), 'the app, the empty window gone');
+      assert.strictEqual(s.stderr, '');
+    } finally {
+      s.stop();
+    }
+  },
+);
+
+test(
+  'an app that renders once something loads is given the grace, and one that takes longer loses the window as it renders',
+  { skip },
+  async () => {
+    const later = (ms) =>
+      component({
+        head: 'const after = (ms, f) => setTimeout(f, ms);',
+        body: 'shown ? <box style={{ width: 60, height: 24 }} /> : null',
+      }).replace(
+        'React.useEffect(() => {',
+        `const [shown, setShown] = React.useState(false);
+  React.useEffect(() => {
+    after(${ms}, () => setShown(true));
+  }, []);
+  React.useEffect(() => {`,
+      );
+    // inside the grace: never said to render nothing
+    const quick = devSession({ 'app.jsx': later(20) });
+    try {
+      await quick.next(WINDOWS(APP_WINDOW), 'the app, in the dev window');
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.doesNotMatch(quick.stdout, /nothing rendered/);
+    } finally {
+      quick.stop();
+    }
+    // past it: the window comes, and goes once the app renders
+    const slow = devSession({ 'app.jsx': later(800) });
+    try {
+      await slow.next(WINDOWS(EMPTY_WINDOW), 'the empty window');
+      await slow.next(WINDOWS(APP_WINDOW), 'replaced by the app');
+    } finally {
+      slow.stop();
+    }
+  },
+);
+
 test(
   'a save that does not compile is shown beside the running app, which keeps its state',
   { skip },

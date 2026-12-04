@@ -21,6 +21,13 @@
 //    is, and on that error mounted again inside a window of ours, with nothing
 //    lost: the failed render committed nothing. Decided again on every reload,
 //    both ways, so the first answer does not outlive the code that gave it.
+//  - **It says so when the app renders nothing.** A default export that
+//    returns `null` or `undefined` throws nothing and commits nothing: no
+//    window, no error, and a terminal saying the app is running. A second
+//    after the mount, and after every reload, a tree with nothing of the
+//    app's in it gets a window of its own saying which component, where, and
+//    why (./emptywindow.js). Closing it keeps the app running — a tray app
+//    has no window on purpose — and it goes by itself once the app renders.
 //  - **It asks before it installs the toolchain.** Babel and friends are
 //    optional peer dependencies, 7.6 MB that an app's users should not
 //    download for a tool only its developers run, so `dev` finds them
@@ -71,6 +78,7 @@ const OWN_PACKAGE = JSON.parse(
  * enough to find and grab.
  */
 const DEV_WINDOW = { minWidth: 320, minHeight: 200 };
+const DEV_WINDOW_KEY = 'react-x11-dev-window';
 
 /** A mistake the developer can fix from the message: printed bare. */
 export class DevError extends Error {
@@ -98,6 +106,9 @@ export async function runDev(file, options = {}) {
     createRoot = null,
     log = (line) => console.error(`react-x11 dev: ${line}`),
     openDevTools = null,
+    // how long a tree may hold nothing before the window says so: an app
+    // that renders once its data loads is not one that renders nothing
+    emptyGrace = 1000,
     interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY),
     ask = askOnTerminal,
   } = options;
@@ -193,6 +204,21 @@ export async function runDev(file, options = {}) {
   const { NOT_IN_WINDOW } = await import('../errors.js');
   const { liveApps } = await import('../trace-registry.js');
   const { ErrorWindow, describeError } = await import('./errorwindow.js');
+  const { EmptyWindow, describeEmpty, reasonOf } =
+    await import('./emptywindow.js');
+  // Which of dev's own windows a root child is — the one a tree with no
+  // `<window>` is put in, told apart by its key so that no component of
+  // dev's shows in DevTools or in an error's component chain, or the error
+  // or the empty window — or null for one of the app's.
+  const devOwner = (node) => {
+    for (let fiber = node?._reactFiber; fiber; fiber = fiber.return) {
+      if (fiber.key === DEV_WINDOW_KEY) return DEV_WINDOW_KEY;
+      if (fiber.type === ErrorWindow || fiber.type === EmptyWindow) {
+        return fiber.type;
+      }
+    }
+    return null;
+  };
 
   // What `node file.jsx …args` would hand the app.
   process.argv = [process.argv[0], path, ...args];
@@ -281,10 +307,17 @@ export async function runDev(file, options = {}) {
   // calls the reload listeners in the same batch as the render that failed,
   // and retrying there would only throw it a second time.
   let retry = false;
+  // The app rendered nothing (see the header): `empty` while the window
+  // saying so is up, `emptyDismissed` once the developer closed it, until
+  // the app has rendered something.
+  let empty = false;
+  let emptyDismissed = false;
+  let emptyTimer = null;
+  let emptyWatch = null;
   let root = null;
-  // Two children, always in these places: an error window opening or
-  // closing beside the app is then a sibling coming and going, and the app's
-  // state is untouched by it.
+  // Three children, always in these places: an error window or the empty
+  // one opening or closing beside the app is then a sibling coming and
+  // going, and the app's state is untouched by it.
   const tree = () => {
     const app = React.createElement(App);
     const failure = compileFailure ?? renderFailure;
@@ -294,7 +327,11 @@ export async function runDev(file, options = {}) {
       renderFailure
         ? null
         : wrapped
-          ? React.createElement('window', { ...DEV_WINDOW, title }, app)
+          ? React.createElement(
+              'window',
+              { ...DEV_WINDOW, key: DEV_WINDOW_KEY, title },
+              app,
+            )
           : app,
       failure
         ? React.createElement(ErrorWindow, {
@@ -311,9 +348,75 @@ export async function runDev(file, options = {}) {
                 },
           })
         : null,
+      empty && !failure
+        ? React.createElement(EmptyWindow, {
+            App,
+            title: `${basename(path)} — nothing rendered`,
+            devtools: envFlag(process.env.REACT_X11_DEVTOOLS),
+            onCloseRequest: () => {
+              emptyDismissed = true;
+              hideEmpty();
+            },
+          })
+        : null,
     );
   };
   const render = () => root.render(tree());
+
+  // Whether anything of the app's is on screen: a root child that is not
+  // one of dev's windows, or the dev window with something in it.
+  const appCommitted = () =>
+    (root?.app?._rootChildren ?? []).some((node) => {
+      const owner = devOwner(node);
+      return (
+        owner === null ||
+        (owner === DEV_WINDOW_KEY && node.children?.length > 0)
+      );
+    });
+  const hideEmpty = () => {
+    clearInterval(emptyWatch);
+    emptyWatch = null;
+    if (!empty) return;
+    empty = false;
+    render();
+  };
+  // Asked a grace period after the mount and after every reload. A state
+  // change that empties the tree later is the app's business — closing its
+  // last window, say — and is not asked about.
+  const checkEmpty = () => {
+    clearTimeout(emptyTimer);
+    emptyTimer = null;
+    if (appCommitted()) {
+      emptyDismissed = false;
+      hideEmpty();
+      return;
+    }
+    if (empty || emptyDismissed) return;
+    emptyTimer = setTimeout(() => {
+      emptyTimer = null;
+      if (renderFailure || compileFailure || empty || emptyDismissed) return;
+      if (appCommitted()) return;
+      const info = describeEmpty(App);
+      log(
+        `${reasonOf(info)}${info.location ? ` (${info.location.where})` : ''} ` +
+          'A window says so until it renders something; if the app has no ' +
+          'window on purpose, close it.',
+      );
+      // a dev window left with nothing in it goes: the empty one says why
+      wrapped = false;
+      empty = true;
+      render();
+      // until the app commits something, by a reload or by its own state
+      emptyWatch = setInterval(() => {
+        if (appCommitted()) {
+          emptyDismissed = false;
+          hideEmpty();
+        }
+      }, 250);
+      emptyWatch.unref?.();
+    }, emptyGrace);
+    emptyTimer.unref?.();
+  };
 
   root = await (createRoot ?? ReactX11.createRoot)({
     onUncaughtError(error, info) {
@@ -416,10 +519,14 @@ export async function runDev(file, options = {}) {
     if (refreshed) {
       log(`reloaded ${urls.map((url) => rel(fileURLToPath(url))).join(', ')}`);
     }
-    setImmediate(settle);
+    setImmediate(() => {
+      settle();
+      checkEmpty();
+    });
   });
 
   render();
+  checkEmpty();
   log(`${name} is running; saving it reloads in place. Ctrl+C stops it.`);
   return root;
 }
