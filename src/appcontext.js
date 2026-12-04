@@ -32,6 +32,9 @@ import { hasDirectGL, watchDirectGL } from './glbackend.js';
 import { canOverlay } from './gloverlay.js';
 
 const AppContext = createContext(null);
+// What React DevTools calls the provider every tree sits in: unnamed, it is a
+// `Context.Provider` above the app that nobody wrote and nothing explains.
+AppContext.displayName = 'ReactX11App';
 
 /** Wraps the rendered element; not exported to applications. */
 export const AppProvider = AppContext.Provider;

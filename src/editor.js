@@ -76,6 +76,20 @@ const EDITOR_CLI = {
 
 const OPEN_URI_COMMAND = process.platform === 'darwin' ? 'open' : 'xdg-open';
 
+/**
+ * Opens `url` in the desktop's handler for it — a page in the browser — the
+ * way an editor URI is opened. Nothing waits on it and nothing reports: a
+ * link that opens nothing is visible to the person who clicked it.
+ */
+export function openUrl(url) {
+  const child = spawn(OPEN_URI_COMMAND, [url], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.on('error', () => {});
+  child.unref();
+}
+
 function editorUri(scheme, file, line, column) {
   return `${scheme}://file${encodeURI(file)}:${line}:${column}`;
 }
