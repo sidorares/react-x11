@@ -178,6 +178,13 @@
     "typescript": "^7.0.2",
     "ws": "^8.21.1"
   },
+  "allowScripts": {
+    "@windowkit/appkit": true,
+    "@windowkit/win32": true,
+    "esbuild": true,
+    "fsevents": true,
+    "x11-dri": true
+  },
   "type": "module",
   "exports": {
     ".": {
