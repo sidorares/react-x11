@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.5](https://github.com/sidorares/react-x11/compare/v3.7.4...v3.7.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **dev:** error window — open the component over another package's frame; colour the excerpt and open the clicked character ([#1094](https://github.com/sidorares/react-x11/issues/1094)) ([763e7e0](https://github.com/sidorares/react-x11/commit/763e7e0493d4ed39daf830b7dd63328d60c4acde))
+
 ## [3.7.4](https://github.com/sidorares/react-x11/compare/v3.7.3...v3.7.4) (2026-12-03)
 
 
