@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.8.0](https://github.com/sidorares/react-x11/compare/v3.7.6...v3.8.0) (2026-12-04)
+
+
+### Features
+
+* **dev:** say so in a window when the app renders nothing; name the root provider in DevTools ([#1099](https://github.com/sidorares/react-x11/issues/1099)) ([64d0699](https://github.com/sidorares/react-x11/commit/64d0699b42c0e2ade0eb1e734e410fff0fbfadff))
+
 ## [3.7.6](https://github.com/sidorares/react-x11/compare/v3.7.5...v3.7.6) (2026-12-04)
 
 
