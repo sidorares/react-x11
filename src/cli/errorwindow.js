@@ -58,12 +58,7 @@ function excerptOf(file, line) {
     excerpt.push({
       number,
       text: lines[number - 1],
-      // a tab is as wide as its font says, and two spaces is what an editor
-      // with a two-space indent shows
-      spans: spans[number - 1].map(({ text, kind }) => ({
-        text: text.replace(/\t/g, TAB),
-        kind,
-      })),
+      spans: placeSpans(spans[number - 1]),
       at: number === line,
     });
   }
@@ -73,18 +68,38 @@ function excerptOf(file, line) {
 const TAB = '  ';
 
 /**
- * The 1-based column of `line` (the source, tabs and all) under code point
- * `index` of the line as it is shown, each tab two spaces wide there.
+ * The spans of one line as the window shows them, each knowing where it
+ * starts in the source and where it sits in the shown line: `{ text, kind,
+ * column, from, to }`, `column` the 1-based UTF-16 column of its first
+ * character (what an editor counts) and `[from, to)` its code points in the
+ * shown text (what `textIndexAt` counts). A tab is shown as two spaces — a
+ * tab is as wide as its font says, and two spaces is what an editor with a
+ * two-space indent shows — so the two counts part at the first tab.
  */
-export function columnAt(line, index) {
-  let shown = 0;
+export function placeSpans(spans) {
   let column = 1;
-  for (const char of line) {
-    shown += char === '\t' ? TAB.length : 1;
-    if (shown > index) return column;
-    column += char.length;
+  let shown = 0;
+  return spans.map(({ text, kind }) => {
+    const shownText = text.replace(/\t/g, TAB);
+    const span = { text: shownText, kind, column, from: shown };
+    column += text.length;
+    shown += [...shownText].length;
+    span.to = shown;
+    return span;
+  });
+}
+
+/**
+ * The column a click on code point `index` of the shown line opens: the
+ * start of the span holding it, so a click anywhere on `default` lands on
+ * its `d` — a pointer is wider than the gap between two letters, and the
+ * token is what was meant. Past the last span is the end of the line.
+ */
+export function columnOfSpanAt(spans, index, lineLength) {
+  for (const span of spans) {
+    if (index >= span.from && index < span.to) return span.column;
   }
-  return column;
+  return lineLength + 1;
 }
 
 /**
@@ -227,10 +242,26 @@ const SYNTAX = {
 };
 
 /**
- * One line of the excerpt, every character of which opens the editor on
- * itself: the press is read off the shaped line (`textIndexAt`), so a click
- * on `default` puts the editor's cursor on `default`. A press that dragged
- * is a selection being made — the window is selectable — and opens nothing.
+ * The code point of `node`'s text under a pointer event: the character the
+ * pointer is on, not the boundary nearest it, which is the next one over on
+ * a character's right half. In the **device** pixels `textIndexAt` speaks —
+ * `nativeEvent`'s, since `ev.x` is divided by the display scale, and read as
+ * device pixels it put a click on a 2x display half way back along the line.
+ */
+function charAt(node, ev) {
+  const x = ev.nativeEvent?.x;
+  const y = ev.nativeEvent?.y;
+  if (node?.textIndexAt == null || x == null || y == null) return 0;
+  const index = node.textIndexAt(x, y);
+  const caret = index > 0 ? node.textCaretRect?.(index) : null;
+  return caret && caret.x > x ? index - 1 : index;
+}
+
+/**
+ * One line of the excerpt, every token of which opens the editor on itself:
+ * the press is read off the shaped line (`textIndexAt`), so a click anywhere
+ * on `default` puts the editor's cursor on its `d`. A press that dragged is
+ * a selection being made — the window is selectable — and opens nothing.
  */
 function ExcerptLine({ file, line, width, openSource }) {
   const code = React.useRef(null);
@@ -240,11 +271,10 @@ function ExcerptLine({ file, line, width, openSource }) {
     const from = pressedAt.current;
     pressedAt.current = null;
     if (from && Math.hypot(ev.x - from.x, ev.y - from.y) > 3) return;
-    const index = code.current?.textIndexAt?.(ev.x, ev.y);
     openSource({
       file,
       line: number,
-      column: index == null ? 1 : columnAt(text, index),
+      column: columnOfSpanAt(spans, charAt(code.current, ev), text.length),
     });
   };
   return h(

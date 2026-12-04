@@ -40,7 +40,8 @@ const TOKEN =
 
 /**
  * Lexes `lines` (an array of strings), returning an array of span lists:
- * `[{ text, kind }]` per line, whose texts join back into the line.
+ * `[{ text, kind }]` per line, one a token, whose texts join back into the
+ * line.
  */
 export function highlightLines(lines) {
   const state = { in: null };
@@ -48,12 +49,12 @@ export function highlightLines(lines) {
 }
 
 function highlightLine(line, state) {
+  // One span a token, never two tokens of a kind run together: a click on a
+  // span opens the editor at its start, so `setN` in `[n, setN]` has to be
+  // a span of its own, not the tail of one starting at `[`.
   const spans = [];
   const push = (text, kind) => {
-    if (!text) return;
-    const last = spans[spans.length - 1];
-    if (last && last.kind === kind) last.text += text;
-    else spans.push({ text, kind });
+    if (text) spans.push({ text, kind });
   };
   let i = 0;
   // the closing half of something an earlier line opened
