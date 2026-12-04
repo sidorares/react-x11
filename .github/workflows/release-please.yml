@@ -3,9 +3,10 @@ name: release-please
 on:
   push:
     branches: [master]
-  # Manual dispatch publishes the chosen ref as a canary. It lives in this
-  # file (not its own) because npm allows exactly one trusted publisher per
-  # package, keyed to a single workflow filename — a separate canary.yml
+  # Manual dispatch publishes the chosen ref as a canary, or — given
+  # `release` — publishes a release tag that never reached npm. It lives in
+  # this file (not its own) because npm allows exactly one trusted publisher
+  # per package, keyed to a single workflow filename — a separate canary.yml
   # could never authenticate.
   workflow_dispatch:
     inputs:
@@ -13,6 +14,10 @@ on:
         description: Base version the canary is a pre-release of
         required: false
         default: 2.0.0
+      release:
+        description: Release tag to publish instead of a canary (e.g. v3.7.5)
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -33,8 +38,17 @@ jobs:
       # Configure this repo + workflow as a trusted publisher for the package
       # on npmjs.com; id-token: write above is what lets npm mint the OIDC
       # credential, and provenance is generated automatically.
+      #
+      # The release's own commit, not the push's: two merges a minute apart
+      # run this job twice, and the first run's release-please already sees
+      # the second merge — the release PR — and cuts the release. Checked out
+      # at the push, that run published a tree still at the old version
+      # (3.7.5: "cannot publish over 3.7.4"), and the second run found the
+      # release made and published nothing.
       - uses: actions/checkout@v7
         if: ${{ steps.release.outputs.release_created }}
+        with:
+          ref: ${{ steps.release.outputs.sha }}
       - uses: actions/setup-node@v7
         if: ${{ steps.release.outputs.release_created }}
         with:
@@ -59,8 +73,57 @@ jobs:
           npm pkg set version="$VERSION" dependencies.react-x11="$VERSION"
           npm publish --access public
 
+  # A release whose publish failed: release-please has made the tag and the
+  # GitHub release, so a re-run of it finds nothing to do. This publishes the
+  # tag as it is, at its own version and to `latest`, skipping a package the
+  # registry already has at that version — so it is safe to run again after
+  # a failure half way.
+  publish-release:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.release != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.release }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm >= 11.5.1
+      - run: npm install -g npm@latest
+      - name: Check the tag is a release of this version
+        env:
+          TAG: ${{ inputs.release }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::$TAG holds package.json version $VERSION; expected a tag v$VERSION"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Publish react-x11
+        run: |
+          if npm view "react-x11@$VERSION" version >/dev/null 2>&1; then
+            echo "react-x11@$VERSION is on npm already" >> "$GITHUB_STEP_SUMMARY"
+          else
+            npm publish --access public
+          fi
+      - name: Publish create-react-x11
+        working-directory: src/cli/create-react-x11
+        run: |
+          if npm view "create-react-x11@$VERSION" version >/dev/null 2>&1; then
+            echo "create-react-x11@$VERSION is on npm already" >> "$GITHUB_STEP_SUMMARY"
+          else
+            npm pkg set version="$VERSION" dependencies.react-x11="$VERSION"
+            npm publish --access public
+          fi
+
   canary:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
