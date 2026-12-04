@@ -7,12 +7,16 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import React from 'react';
-import { describeError } from '../src/cli/errorwindow.js';
+import { describeError, ErrorWindow } from '../src/cli/errorwindow.js';
 import { createRoot } from '../src/index.js';
 import { createMockApp } from '../src/testing/mock-app.js';
+import { cleanup, renderX11, userEvent } from '../src/testing/index.js';
+
+const h = React.createElement;
 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 
@@ -204,7 +208,74 @@ test('a component that returns a bare string is pointed at by its declaration', 
     assert.strictEqual(info.location.line, 3);
     assert.strictEqual(info.location.where.split(':')[0], 'bare.mjs');
     assert.ok(info.excerpt.find((l) => l.at).text.includes('function Bare'));
+
+    // The same throw on a reload under --devtools: the one frame left is
+    // react-devtools-core's wrapper around scheduleRefresh. The component
+    // still wins over another package's line.
+    const reloaded = new Error(failure.error.message);
+    reloaded.stack = [
+      `Error: ${failure.error.message}`,
+      `    at renderer.scheduleRefresh (${join(dir, 'node_modules', 'react-devtools-core', 'dist', 'backend.js')}:8212:32)`,
+    ].join('\n');
+    const tag = Symbol.for('react-x11.renderedBy');
+    Object.defineProperty(reloaded, tag, { value: failure.error[tag] });
+    const again = describeError(
+      { kind: 'render', error: reloaded, componentStack: '' },
+      dir,
+    );
+    assert.strictEqual(again.location.file, file);
+    assert.strictEqual(again.location.line, 3);
+    assert.strictEqual(again.frames.length, 1, 'the frame is still listed');
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a click on a character of the excerpt opens the editor on that character', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'react-x11-errwin-')));
+  const file = join(dir, 'clicked.mjs');
+  const source = [
+    "import React from 'react';",
+    '',
+    'export default function Clicked() {',
+    "  throw new Error('boom');",
+    '}',
+  ];
+  writeFileSync(file, source.join('\n'));
+  const error = new Error('boom');
+  error.stack = `Error: boom\n    at Clicked (${pathToFileURL(file)}:4:9)`;
+  const opened = [];
+  const fontDir = join(
+    dirname(createRequire(import.meta.url).resolve('katex/package.json')),
+    'dist',
+    'fonts',
+  );
+  try {
+    const { getByText } = await renderX11(
+      h(ErrorWindow, {
+        failure: { kind: 'render', error, componentStack: '' },
+        title: 'error',
+        openSource: (target) => opened.push(target),
+      }),
+      {
+        wrap: false,
+        fonts: {
+          'sans-serif': join(fontDir, 'KaTeX_Main-Regular.ttf'),
+          monospace: join(fontDir, 'KaTeX_Typewriter-Regular.ttf'),
+        },
+      },
+    );
+    const line = getByText(source[2]);
+    // the excerpt's line is coloured: `export` and `default` are spans of
+    // one paragraph, so the paragraph is still one text
+    assert.strictEqual(line.textContent(), source[2]);
+    const at = source[2].indexOf('default') + 2; // the `f` of `default`
+    const caret = line.textCaretRect(at);
+    const centre = line.abs.x + line.abs.width / 2;
+    await userEvent.click(line, { dx: caret.x + 2 - centre });
+    assert.deepStrictEqual(opened, [{ file, line: 3, column: at + 1 }]);
+  } finally {
+    await cleanup();
     rmSync(dir, { recursive: true, force: true });
   }
 });

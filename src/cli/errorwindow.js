@@ -20,6 +20,7 @@ import {
   openInEditor,
   stackFrames,
 } from '../editor.js';
+import { highlightLines } from './highlight.js';
 
 const RENDERED_BY = Symbol.for('react-x11.renderedBy');
 
@@ -35,8 +36,9 @@ function firstLine(text) {
 }
 
 /**
- * The source lines around `line` (1-based) of `file`: `{ number, text, at }`
- * each, `at` marking the one that threw. Null when the file cannot be read.
+ * The source lines around `line` (1-based) of `file`: `{ number, text,
+ * spans, at }` each, `at` marking the one that threw and `spans` the line's
+ * syntax colouring (src/cli/highlight.js). Null when the file cannot be read.
  */
 function excerptOf(file, line) {
   let source;
@@ -45,21 +47,44 @@ function excerptOf(file, line) {
   } catch {
     return null;
   }
-  const lines = source.split('\n');
+  const lines = source.split('\n').map((text) => text.replace(/\r$/, ''));
   if (line < 1 || line > lines.length) return null;
   const from = Math.max(1, line - CONTEXT_ABOVE);
   const to = Math.min(lines.length, line + CONTEXT_BELOW);
+  // from the top: a comment opened above the excerpt colours what is in it
+  const spans = highlightLines(lines.slice(0, to));
   const excerpt = [];
   for (let number = from; number <= to; number++) {
     excerpt.push({
       number,
+      text: lines[number - 1],
       // a tab is as wide as its font says, and two spaces is what an editor
       // with a two-space indent shows
-      text: lines[number - 1].replace(/\t/g, '  ').replace(/\r$/, ''),
+      spans: spans[number - 1].map(({ text, kind }) => ({
+        text: text.replace(/\t/g, TAB),
+        kind,
+      })),
       at: number === line,
     });
   }
   return excerpt;
+}
+
+const TAB = '  ';
+
+/**
+ * The 1-based column of `line` (the source, tabs and all) under code point
+ * `index` of the line as it is shown, each tab two spaces wide there.
+ */
+export function columnAt(line, index) {
+  let shown = 0;
+  let column = 1;
+  for (const char of line) {
+    shown += char === '\t' ? TAB.length : 1;
+    if (shown > index) return column;
+    column += char.length;
+  }
+  return column;
 }
 
 /**
@@ -105,19 +130,23 @@ export function describeError(failure, cwd = process.cwd()) {
   // gave up, which says nothing about the app.
   const all = kind === 'compile' ? [] : stackFrames(error?.stack);
   const shown = all.filter((frame) => !frame.internal);
-  if (!location) {
-    const own = shown.find((frame) => !frame.installed) ?? shown[0];
-    if (own) {
-      location = { file: own.file, line: own.line, column: own.column };
-    }
+  const own = shown.find((frame) => !frame.installed);
+  if (!location && own) {
+    location = { file: own.file, line: own.line, column: own.column };
   }
   // No frame of the app's at all — a component returned a bare string, and
   // React was the one running when the renderer refused it. The renderer
   // tags such a throw with the component that rendered the node
   // (src/Reconciler.js, `renderedBy`), and its declaration is the line to
-  // open.
+  // open. It goes before a frame of another package's: on a reload under
+  // `--devtools` the only one left is react-devtools-core's wrapper around
+  // React's scheduleRefresh, which is no line anybody wants opened.
   if (!location && kind !== 'compile') {
     location = functionLocation(error?.[RENDERED_BY]);
+  }
+  if (!location && shown[0]) {
+    const [first] = shown;
+    location = { file: first.file, line: first.line, column: first.column };
   }
 
   // React's component stack, innermost first: `at Broken (…)`. Host
@@ -157,8 +186,8 @@ const mono = { fontFamily: '$monoFamily', fontSize: 12 };
  * under the pointer, because a click that opens another application takes a
  * moment to show anything of its own.
  */
-function SourceLink({ target, children }) {
-  const open = () => openInEditor(target);
+function SourceLink({ target, openSource, children }) {
+  const open = () => openSource(target);
   return h(
     'box',
     {
@@ -185,40 +214,93 @@ function SourceLink({ target, children }) {
   );
 }
 
-function Excerpt({ excerpt, column }) {
+/** The palette colour of each kind of span highlight.js tells apart. */
+const SYNTAX = {
+  keyword: '$accent',
+  string: '$success',
+  number: '$warning',
+  comment: '$textMuted',
+  type: '$info',
+  call: '$link',
+  tag: '$info',
+  plain: '$text',
+};
+
+/**
+ * One line of the excerpt, every character of which opens the editor on
+ * itself: the press is read off the shaped line (`textIndexAt`), so a click
+ * on `default` puts the editor's cursor on `default`. A press that dragged
+ * is a selection being made — the window is selectable — and opens nothing.
+ */
+function ExcerptLine({ file, line, width, openSource }) {
+  const code = React.useRef(null);
+  const pressedAt = React.useRef(null);
+  const { number, text, spans, at } = line;
+  const open = (ev) => {
+    const from = pressedAt.current;
+    pressedAt.current = null;
+    if (from && Math.hypot(ev.x - from.x, ev.y - from.y) > 3) return;
+    const index = code.current?.textIndexAt?.(ev.x, ev.y);
+    openSource({
+      file,
+      line: number,
+      column: index == null ? 1 : columnAt(text, index),
+    });
+  };
+  return h(
+    'box',
+    {
+      role: 'link',
+      onMouseDown: (ev) => {
+        pressedAt.current = { x: ev.x, y: ev.y };
+      },
+      onClick: open,
+      style: {
+        flexDirection: 'row',
+        borderRadius: '$radiusSmall',
+        cursor: 'pointer',
+        ':hover': { backgroundColor: '$surfaceActive' },
+        ':active': { backgroundColor: '$border' },
+      },
+    },
+    h(
+      'text',
+      {
+        style: {
+          ...mono,
+          color: at ? '$danger' : '$textMuted',
+          textWrap: 'nowrap',
+        },
+      },
+      `${at ? '>' : ' '} ${String(number).padStart(width)} │ `,
+    ),
+    h(
+      'text',
+      {
+        ref: code,
+        style: { ...mono, color: '$text', textWrap: 'nowrap', flexShrink: 1 },
+      },
+      spans.length === 0
+        ? ' '
+        : spans.map((span, i) =>
+            h(
+              'text',
+              { key: i, style: { color: SYNTAX[span.kind] } },
+              span.text,
+            ),
+          ),
+    ),
+  );
+}
+
+function Excerpt({ file, excerpt, column, openSource }) {
   const width = String(excerpt[excerpt.length - 1].number).length;
   const rows = [];
-  for (const { number, text, at } of excerpt) {
+  for (const line of excerpt) {
     rows.push(
-      h(
-        'box',
-        { key: number, style: { flexDirection: 'row' } },
-        h(
-          'text',
-          {
-            style: {
-              ...mono,
-              color: at ? '$danger' : '$textMuted',
-              textWrap: 'nowrap',
-            },
-          },
-          `${at ? '>' : ' '} ${String(number).padStart(width)} │ `,
-        ),
-        h(
-          'text',
-          {
-            style: {
-              ...mono,
-              color: at ? '$text' : '$textMuted',
-              textWrap: 'nowrap',
-              flexShrink: 1,
-            },
-          },
-          text || ' ',
-        ),
-      ),
+      h(ExcerptLine, { key: line.number, file, line, width, openSource }),
     );
-    if (at && column > 0) {
+    if (line.at && column > 0) {
       rows.push(
         h(
           'text',
@@ -251,9 +333,15 @@ function Excerpt({ excerpt, column }) {
 /**
  * The window itself. `onCloseRequest` is the host's to give: without one,
  * closing the only window there is ends the app, as closing an app's primary
- * window does.
+ * window does. `openSource` opens `{ file, line, column }`: the editor by
+ * default (src/editor.js), anything else for a host or a test.
  */
-export function ErrorWindow({ failure, title, onCloseRequest }) {
+export function ErrorWindow({
+  failure,
+  title,
+  onCloseRequest,
+  openSource = openInEditor,
+}) {
   const info = describeError(failure);
   const muted = { color: '$textMuted', fontSize: 12 };
   const editor = editorName();
@@ -299,7 +387,7 @@ export function ErrorWindow({ failure, title, onCloseRequest }) {
         { key: 'source', style: { gap: 6 } },
         h(
           SourceLink,
-          { target: info.location },
+          { target: info.location, openSource },
           h(
             'text',
             { style: { ...mono, color: '$link' } },
@@ -307,7 +395,12 @@ export function ErrorWindow({ failure, title, onCloseRequest }) {
           ),
         ),
         info.excerpt
-          ? h(Excerpt, { excerpt: info.excerpt, column: info.location.column })
+          ? h(Excerpt, {
+              file: info.location.file,
+              excerpt: info.excerpt,
+              column: info.location.column,
+              openSource,
+            })
           : null,
       ),
     );
@@ -325,7 +418,7 @@ export function ErrorWindow({ failure, title, onCloseRequest }) {
         info.frames.map((frame, i) =>
           h(
             SourceLink,
-            { key: i, target: frame },
+            { key: i, target: frame, openSource },
             h(
               'text',
               {

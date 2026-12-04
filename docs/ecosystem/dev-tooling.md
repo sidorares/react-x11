@@ -162,7 +162,14 @@ loader leaves to the app:
   once the file compiles, or when you close it.
 - Clicking a line opens it in your editor, as
   [click-to-component](../click-to-component.md) does, by
-  `REACT_X11_EDITOR` (found when unset — see click-to-component).
+  `REACT_X11_EDITOR` (found when unset — see click-to-component). In the
+  source excerpt, which is syntax-coloured, the click also picks the column:
+  clicking a word puts the editor's cursor on that word. A drag there selects
+  text and opens nothing.
+- When no frame of the app's own code is on the stack (a component that
+  returned a bare string threw only after it had returned), the window
+  points at that component's declaration rather than at another package's
+  line.
 - A throw from an event handler leaves the app running; it is only printed,
   and dispatch continues.
 
