@@ -164,7 +164,8 @@ loader leaves to the app:
   [click-to-component](../click-to-component.md) does, by
   `REACT_X11_EDITOR` (found when unset — see click-to-component). In the
   source excerpt, which is syntax-coloured, the click also picks the column:
-  clicking a word puts the editor's cursor on that word. A drag there selects
+  clicking anywhere on a token (a word, a string, a comment, a punctuation
+  mark) puts the editor's cursor at that token's start. A drag there selects
   text and opens nothing.
 - When no frame of the app's own code is on the stack (a component that
   returned a bare string threw only after it had returned), the window

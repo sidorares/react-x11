@@ -231,7 +231,7 @@ test('a component that returns a bare string is pointed at by its declaration', 
   }
 });
 
-test('a click on a character of the excerpt opens the editor on that character', async () => {
+test('a click anywhere on a token of the excerpt opens the editor at its start, on a 2x display', async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'react-x11-errwin-')));
   const file = join(dir, 'clicked.mjs');
   const source = [
@@ -259,6 +259,9 @@ test('a click on a character of the excerpt opens the editor on that character',
       }),
       {
         wrap: false,
+        // ev.x is logical and textIndexAt device pixels: at 1x the two agree,
+        // and a click reading the wrong one still passes
+        scale: 2,
         fonts: {
           'sans-serif': join(fontDir, 'KaTeX_Main-Regular.ttf'),
           monospace: join(fontDir, 'KaTeX_Typewriter-Regular.ttf'),
@@ -269,11 +272,29 @@ test('a click on a character of the excerpt opens the editor on that character',
     // the excerpt's line is coloured: `export` and `default` are spans of
     // one paragraph, so the paragraph is still one text
     assert.strictEqual(line.textContent(), source[2]);
-    const at = source[2].indexOf('default') + 2; // the `f` of `default`
-    const caret = line.textCaretRect(at);
     const centre = line.abs.x + line.abs.width / 2;
-    await userEvent.click(line, { dx: caret.x + 2 - centre });
-    assert.deepStrictEqual(opened, [{ file, line: 3, column: at + 1 }]);
+    // the right half of a character: the nearest boundary is the next one
+    const clickOn = async (index) => {
+      const left = line.textCaretRect(index).x;
+      const right = line.textCaretRect(index + 1).x;
+      await userEvent.click(line, {
+        dx: left + 0.75 * (right - left) - centre,
+      });
+    };
+    const start = (token) => source[2].indexOf(token);
+    await clickOn(start('default') + 3); // the `a` of `default`
+    await clickOn(start('default') + 6); // its last letter
+    await clickOn(start('Clicked') + 2);
+    await clickOn(start('export'));
+    assert.deepStrictEqual(
+      opened.map(({ file: f, line: l, column }) => [f, l, column]),
+      [
+        [file, 3, start('default') + 1],
+        [file, 3, start('default') + 1],
+        [file, 3, start('Clicked') + 1],
+        [file, 3, 1],
+      ],
+    );
   } finally {
     await cleanup();
     rmSync(dir, { recursive: true, force: true });
