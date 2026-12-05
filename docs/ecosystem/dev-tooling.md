@@ -167,21 +167,35 @@ loader leaves to the app:
   clicking anywhere on a token (a word, a string, a comment, a punctuation
   mark) puts the editor's cursor at that token's start. A drag there selects
   text and opens nothing.
-- When no frame of the app's own code is on the stack (a component that
-  returned a bare string threw only after it had returned), the window
-  points at that component's declaration rather than at another package's
-  line.
+- When no frame of the app's own code is on the stack, the error is about
+  what a component returned: React and the renderer refuse the value after
+  the component has returned it. That covers a bare string or number at the
+  top, `{}` or a `Date`, a Promise (an `async` component), and an element
+  whose type is `undefined` (a bad import). The window then opens the
+  component's `return` (its declaration when it has several), and for
+  React's own errors says what to write instead. The same advice is printed.
+  React DevTools' frames are never listed or opened.
 - A throw from an event handler leaves the app running; it is only printed,
   and dispatch continues.
 
-**An app that renders nothing is told so.** A default export that returns
-`null` or `undefined` throws nothing, so without this it starts with no
-window at all. If a second after the start, or after a save, nothing of the
-app's is on screen, a window titled `app.jsx — nothing rendered` says which
-component it was and where it is declared (each token of it opens in your
-editor, like the error window's excerpt), the likely reason — a function
-body with JSX in it and no `return` — what a component that shows something
-returns, and a link to the getting-started guide. With `--devtools` it also
+**An app that renders nothing is told so.** React draws `null`,
+`undefined`, `true`, `false`, `''` and `[]` as nothing, and nothing for a
+function or a Symbol either, all without an error, so without this the app
+starts with no window at all. If a second after the start, or after a save,
+nothing of the app's is on screen, a window titled `app.jsx — nothing
+rendered` says which component it was and shows its source (each token of
+it opens in your editor, like the error window's excerpt). It also gives
+the likely reason, read off the component's own `return`s:
+
+- no `return` at all, in a body with JSX in it;
+- which `return` hands back a value that draws nothing (marked in the
+  source), and what to write instead: `<Main />` rather than `Main`, the
+  JSX itself rather than `() => <…/>`;
+- or, when every return is worked out as it runs (`ready && <window>…`),
+  which ones could have come to such a value.
+
+The window then shows a component that shows something, and a link to the
+getting-started guide. With `--devtools` it also
 says what such a component looks like in React DevTools: in the tree, with
 nothing under it. The same reason is printed. The window goes by itself as
 soon as the app renders something. An app with no window on purpose (a tray
