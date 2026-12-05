@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.8.2](https://github.com/sidorares/react-x11/compare/v3.8.1...v3.8.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **dev:** stand the excerpt's caret under its column, not a character to the right ([#1103](https://github.com/sidorares/react-x11/issues/1103)) ([3b1e402](https://github.com/sidorares/react-x11/commit/3b1e402983a147bb217485200316e57517b440d9))
+
 ## [3.8.1](https://github.com/sidorares/react-x11/compare/v3.8.0...v3.8.1) (2026-12-05)
 
 
