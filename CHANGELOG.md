@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.8.1](https://github.com/sidorares/react-x11/compare/v3.8.0...v3.8.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **dev:** name the return that drew nothing or that React refused, never a line of React DevTools ([#1101](https://github.com/sidorares/react-x11/issues/1101)) ([7360f42](https://github.com/sidorares/react-x11/commit/7360f42fa1722f52d593c8348147f97138d9773c))
+
 ## [3.8.0](https://github.com/sidorares/react-x11/compare/v3.7.6...v3.8.0) (2026-12-04)
 
 
