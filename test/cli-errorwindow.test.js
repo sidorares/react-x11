@@ -302,6 +302,50 @@ test('a click anywhere on a token of the excerpt opens the editor at its start, 
   }
 });
 
+test('the caret stands under the column, past a tab', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'react-x11-errwin-')));
+  const file = join(dir, 'caret.mjs');
+  // a tab, which the excerpt shows as two spaces and V8 counts as one
+  const thrown = "\tthrow new Error('boom');";
+  writeFileSync(file, ['function Caret() {', thrown, '}'].join('\n'));
+  const error = new Error('boom');
+  error.stack = `Error: boom\n    at Caret (${pathToFileURL(file)}:2:8)`;
+  const fontDir = join(
+    dirname(createRequire(import.meta.url).resolve('katex/package.json')),
+    'dist',
+    'fonts',
+  );
+  try {
+    const { getByText } = await renderX11(
+      h(ErrorWindow, {
+        failure: { kind: 'render', error, componentStack: '' },
+        title: 'error',
+        openSource: () => {},
+      }),
+      {
+        wrap: false,
+        fonts: {
+          'sans-serif': join(fontDir, 'KaTeX_Main-Regular.ttf'),
+          monospace: join(fontDir, 'KaTeX_Typewriter-Regular.ttf'),
+        },
+      },
+    );
+    const code = getByText("  throw new Error('boom');");
+    const caret = getByText(/^ *\^$/);
+    const shown = code.textContent();
+    const under = caret.textCaretRect(caret.textContent().length - 1).x;
+    // column 8 is the `n` of `new`, two spaces and `throw ` into the line
+    const target = code.textCaretRect(shown.indexOf('new')).x;
+    assert.ok(
+      Math.abs(under - target) < 0.5,
+      `the caret at ${under}, the column at ${target}`,
+    );
+  } finally {
+    await cleanup();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // React's own errors about what a component returned: none has a frame of
 // the app's above React's, and none names more than the component. `dev`
 // tags each with the component its stack names (src/cli/dev.js), and the

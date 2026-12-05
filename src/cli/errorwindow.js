@@ -419,14 +419,27 @@ export function Excerpt({ file, excerpt, column, openSource }) {
       h(ExcerptLine, { key: line.number, file, line, width, openSource }),
     );
     if (line.at && column > 0) {
+      // Under the column, as a row of the same two texts as the line above
+      // — a gutter, then the code — so the two are laid out alike: a single
+      // string of spaces counted the gutter's trailing space, which its own
+      // text does not take room for, and stood a character to the right.
+      // The column is the source's; the line shows a tab as two spaces.
+      const before = [...line.text.slice(0, column - 1).replace(/\t/g, TAB)]
+        .length;
       rows.push(
         h(
-          'text',
-          {
-            key: 'caret',
-            style: { ...mono, color: '$danger', textWrap: 'nowrap' },
-          },
-          `${' '.repeat(width + 5 + column - 1)}^`,
+          'box',
+          { key: 'caret', style: { flexDirection: 'row' } },
+          h(
+            'text',
+            { style: { ...mono, color: '$textMuted', textWrap: 'nowrap' } },
+            `  ${' '.repeat(width)} │ `,
+          ),
+          h(
+            'text',
+            { style: { ...mono, color: '$danger', textWrap: 'nowrap' } },
+            `${' '.repeat(before)}^`,
+          ),
         ),
       );
     }
