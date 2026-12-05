@@ -166,11 +166,11 @@ test('a compile error with no position keeps the frame it carries as detail', ()
   });
 });
 
-test('a component that returns a bare string is pointed at by its declaration', async () => {
+test('a component that returns a bare string is pointed at by its return', async () => {
   // Nothing of the app's is on this error's stack: the component has
   // returned before React makes the text the renderer refuses, so the
   // window has no frame to open. The renderer tags the throw with the
-  // component, and the window opens where it is declared.
+  // component, and the window opens its one return.
   // resolved: macOS's tmpdir is a symlink, and V8 names the real path
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'react-x11-errwin-')));
   const file = join(dir, 'bare.mjs');
@@ -205,13 +205,14 @@ test('a component that returns a bare string is pointed at by its declaration', 
     const info = describeError({ kind: 'render', ...failure }, dir);
     assert.deepStrictEqual(info.frames, []);
     assert.strictEqual(info.location.file, file);
-    assert.strictEqual(info.location.line, 3);
-    assert.strictEqual(info.location.where.split(':')[0], 'bare.mjs');
-    assert.ok(info.excerpt.find((l) => l.at).text.includes('function Bare'));
+    assert.strictEqual(info.location.line, 4);
+    assert.strictEqual(info.location.column, 3, 'at `return`');
+    assert.strictEqual(info.location.where, 'bare.mjs:4:3');
+    assert.ok(info.excerpt.find((l) => l.at).text.includes("return 'foobar'"));
 
     // The same throw on a reload under --devtools: the one frame left is
-    // react-devtools-core's wrapper around scheduleRefresh. The component
-    // still wins over another package's line.
+    // react-devtools-core's wrapper around scheduleRefresh, which is
+    // tooling — never shown, never opened.
     const reloaded = new Error(failure.error.message);
     reloaded.stack = [
       `Error: ${failure.error.message}`,
@@ -223,9 +224,9 @@ test('a component that returns a bare string is pointed at by its declaration', 
       { kind: 'render', error: reloaded, componentStack: '' },
       dir,
     );
-    assert.strictEqual(again.location.file, file);
-    assert.strictEqual(again.location.line, 3);
-    assert.strictEqual(again.frames.length, 1, 'the frame is still listed');
+    assert.strictEqual(again.location.where, 'bare.mjs:4:3');
+    assert.deepStrictEqual(again.frames, []);
+    assert.strictEqual(again.hidden, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -299,4 +300,113 @@ test('a click anywhere on a token of the excerpt opens the editor at its start, 
     await cleanup();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// React's own errors about what a component returned: none has a frame of
+// the app's above React's, and none names more than the component. `dev`
+// tags each with the component its stack names (src/cli/dev.js), and the
+// window opens that component's return and says what to write instead.
+const RETURNS = [
+  // [the component's body, React's message, the hint]
+  [
+    'return {};',
+    /^Objects are not valid as a React child \(found: object with keys \{\}\)/,
+    /^Returns rendered an object with keys \{\} where React wants something to draw.*\{\{ … \}\}` in JSX is an object/,
+  ],
+  [
+    'return new Date(0);',
+    /found: \[object Date\]/,
+    /^Returns rendered a Date where React wants/,
+  ],
+  [
+    'return Promise.resolve(null);',
+    /async Client Component/,
+    /^Returns returned a Promise: it is an async function/,
+  ],
+  [
+    'return React.createElement(Missing);',
+    /^Element type is invalid/,
+    /^Returns renders an element whose type is not a component: check the import/,
+  ],
+];
+
+for (const [body, message, hint] of RETURNS) {
+  test(`React's error for \`${body}\` opens the return and says what to write`, async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'react-x11-errwin-')));
+    const file = join(dir, 'returns.mjs');
+    writeFileSync(
+      file,
+      [
+        'const React = globalThis.__errwinReact, Missing = undefined;',
+        '',
+        'export default function Returns() {',
+        '  const unused = 1;',
+        `  ${body}`,
+        '}',
+      ].join('\n'),
+    );
+    globalThis.__errwinReact = React;
+    try {
+      const { default: Returns } = await import(pathToFileURL(file).href);
+      let failure = null;
+      const root = await createRoot({
+        app: createMockApp(),
+        onUncaughtError(error, info) {
+          failure ??= { error, componentStack: info?.componentStack };
+        },
+      });
+      root.render(h(Returns));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      root.unmount();
+      assert.ok(failure, 'React refused it');
+      assert.match(failure.error.message, message);
+
+      const untagged = describeError({ kind: 'render', ...failure }, dir);
+      assert.deepStrictEqual(untagged.components, ['Returns']);
+      assert.match(untagged.hint, hint);
+      // nothing of React's or of react-x11's is offered to open
+      assert.ok(
+        untagged.frames.every((frame) => !frame.file.startsWith(SRC)),
+        untagged.frames.map((frame) => frame.where).join('\n'),
+      );
+
+      // what dev does with the component the stack names
+      Object.defineProperty(failure.error, Symbol.for('react-x11.renderedBy'), {
+        value: Returns,
+        configurable: true,
+      });
+      const info = describeError({ kind: 'render', ...failure }, dir);
+      assert.strictEqual(info.location.where, 'returns.mjs:5:3');
+      assert.ok(info.excerpt.find((line) => line.at).text.includes(body));
+    } finally {
+      delete globalThis.__errwinReact;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test("an app's frame above React's work loop wins over one below it, which only called React", () => {
+  withApp((dir, file) => {
+    const error = new Error('boom');
+    error.stack = [
+      'Error: boom',
+      `    at reconcileChildFibersImpl (${join(dir, 'node_modules/react-reconciler/cjs/react-reconciler.development.js')}:4837:11)`,
+      `    at main (${file}:8:3)`,
+    ].join('\n');
+    const caller = describeError({ kind: 'render', error }, dir);
+    // the caller is still the best line there is, and still listed
+    assert.strictEqual(caller.location.where, 'app.jsx:8:3');
+
+    // a frame of the app's above the work loop wins over a caller below it
+    error.stack = [
+      'Error: boom',
+      `    at Broken (${file}:4:9)`,
+      `    at renderWithHooks (${join(dir, 'node_modules/react-reconciler/cjs/react-reconciler.development.js')}:100:1)`,
+      `    at main (${file}:8:3)`,
+    ].join('\n');
+    assert.strictEqual(
+      describeError({ kind: 'render', error }, dir).location.where,
+      'app.jsx:4:9',
+    );
+  });
 });

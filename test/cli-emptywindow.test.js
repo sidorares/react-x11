@@ -83,12 +83,104 @@ test('returning null is not a missing return, and an arrow with an expression bo
     async ({ default: App, Arrow, Block }) => {
       const app = describeEmpty(App);
       assert.strictEqual(app.missingReturn, false);
-      assert.match(reasonOf(app), /^App returned `null` or `undefined`/);
+      assert.match(reasonOf(app), /^App returns `null` \(line 2\)/);
       assert.strictEqual(describeEmpty(Arrow).missingReturn, false);
+      assert.match(
+        reasonOf(describeEmpty(Arrow)),
+        /^Arrow returns `null` \(line 4\)/,
+      );
       const block = describeEmpty(Block);
       assert.strictEqual(block.missingReturn, true);
       assert.strictEqual(block.hasJsx, false);
       assert.match(reasonOf(block), /^Block has no `return`/);
+    },
+  );
+});
+
+// Each value React draws as nothing, with nothing printed about it: the
+// window names the return and says what to write instead.
+const DRAWS_NOTHING = [
+  ['[]', /returns `\[\]` \(line 4\), an empty list/],
+  [
+    'false',
+    /returns `false` \(line 4\)\. React draws nothing for `true` and `false`/,
+  ],
+  ["''", /returns an empty string \(line 4\)/],
+  ['undefined', /returns `undefined` \(line 4\)/],
+  ['() => null', /returns a function \(line 4\), `\(\) => null`/],
+  [
+    'Other',
+    /returns `Other` \(line 4\), the component itself .* write `<Other \/>`/,
+  ],
+  ["Symbol('x')", /returns a Symbol \(line 4\)/],
+  ['ready && 1', /returns `ready && 1` \(line 4\)\. An `a && b` is `a` itself/],
+  [
+    'items.length ? 1 : items',
+    /returned something React draws as nothing.*It returns `items\.length \? 1 : items` \(line 4\), which came to/,
+  ],
+];
+
+for (const [value, reason] of DRAWS_NOTHING) {
+  test(`a component returning ${value} is told which return drew nothing`, async () => {
+    await withModule(
+      [
+        'const Other = () => null, ready = false, items = [];',
+        '',
+        'export default function App() {',
+        `  return ${value}; // the comment is not the value`,
+        '}',
+      ].join('\n'),
+      async ({ default: App }) => {
+        const info = describeEmpty(App);
+        assert.strictEqual(info.missingReturn, false);
+        assert.match(reasonOf(info), reason);
+        // the return is marked in the excerpt when it draws nothing
+        const marked = info.excerpt.filter((line) => line.at);
+        if (/^(ready|items)/.test(value)) {
+          assert.deepStrictEqual(marked, []);
+        } else {
+          assert.deepStrictEqual(
+            marked.map((line) => line.number),
+            [4],
+          );
+        }
+      },
+    );
+  });
+}
+
+test("a return in a callback is the callback's, and one of several returns is named when only it draws nothing", async () => {
+  await withModule(
+    [
+      'const load = (f) => f;',
+      'export default function App({ data }) {',
+      '  load(() => {',
+      '    return <text>in a callback</text>;',
+      '  });',
+      '}',
+      'export function Loading({ data }) {',
+      '  if (!data) return [];',
+      '  return 1;',
+      '}',
+    ]
+      .join('\n')
+      .replace('<text>in a callback</text>', "'in a callback'"),
+    async ({ default: App, Loading }) => {
+      const app = describeEmpty(App);
+      assert.strictEqual(
+        app.missingReturn,
+        true,
+        "the callback's return is not App's",
+      );
+      const loading = describeEmpty(Loading);
+      assert.deepStrictEqual(
+        loading.returns.map(({ line, kind }) => [line, kind]),
+        [
+          [8, 'empty-array'],
+          [9, 'number'],
+        ],
+      );
+      assert.match(reasonOf(loading), /^Loading returns `\[\]` \(line 8\)/);
     },
   );
 });

@@ -21,6 +21,7 @@ import {
   stackFrames,
 } from '../editor.js';
 import { highlightLines } from './highlight.js';
+import { componentReturns } from './returns.js';
 
 const RENDERED_BY = Symbol.for('react-x11.renderedBy');
 
@@ -147,29 +148,6 @@ export function describeError(failure, cwd = process.cwd()) {
     detail = message.slice(firstLine(message).length).replace(/^\n+/, '');
   }
 
-  // A compile error's stack is the compiler's: where in babel the parse
-  // gave up, which says nothing about the app.
-  const all = kind === 'compile' ? [] : stackFrames(error?.stack);
-  const shown = all.filter((frame) => !frame.internal);
-  const own = shown.find((frame) => !frame.installed);
-  if (!location && own) {
-    location = { file: own.file, line: own.line, column: own.column };
-  }
-  // No frame of the app's at all — a component returned a bare string, and
-  // React was the one running when the renderer refused it. The renderer
-  // tags such a throw with the component that rendered the node
-  // (src/Reconciler.js, `renderedBy`), and its declaration is the line to
-  // open. It goes before a frame of another package's: on a reload under
-  // `--devtools` the only one left is react-devtools-core's wrapper around
-  // React's scheduleRefresh, which is no line anybody wants opened.
-  if (!location && kind !== 'compile') {
-    location = functionLocation(error?.[RENDERED_BY]);
-  }
-  if (!location && shown[0]) {
-    const [first] = shown;
-    location = { file: first.file, line: first.line, column: first.column };
-  }
-
   // React's component stack, innermost first: `at Broken (…)`. Host
   // elements are in it too; the breadcrumb is the components.
   const components = [];
@@ -178,9 +156,50 @@ export function describeError(failure, cwd = process.cwd()) {
     if (match) components.push(match[1]);
   }
 
+  // A compile error's stack is the compiler's: where in babel the parse
+  // gave up, which says nothing about the app.
+  const all = kind === 'compile' ? [] : stackFrames(error?.stack);
+  const shown = all.filter((frame) => !frame.internal);
+  // The app's frames above React's work loop are where it went wrong.
+  // Below it is whoever called into React — the app's `render()` at
+  // startup, a test's driver — which is no answer to "where", only the last
+  // place the app's code was before React took over.
+  const loop = all.findIndex((frame) => frame.reconciler);
+  const culprit = all.find(
+    (frame, i) =>
+      !frame.internal && !frame.installed && (loop === -1 || i < loop),
+  );
+  if (!location && culprit) {
+    location = {
+      file: culprit.file,
+      line: culprit.line,
+      column: culprit.column,
+    };
+  }
+  // No frame of the app's above React's — React or the renderer threw about
+  // what a component returned: a bare string, `{}`, a Promise, an element
+  // whose type is undefined. The component is the renderer's tag on its own
+  // throws (src/Reconciler.js, `renderedBy`) — or the host's on React's,
+  // naming the component React's component stack names innermost (dev.js).
+  // Its return is the line to open when it has just the one, else its
+  // declaration. It goes before a frame of another package's.
+  const component = kind === 'compile' ? null : error?.[RENDERED_BY];
+  if (!location && component) {
+    const read = componentReturns(component);
+    const ret = read?.returns.length === 1 ? read.returns[0] : null;
+    location = ret
+      ? { file: read.location.file, line: ret.line, column: ret.column }
+      : functionLocation(component);
+  }
+  if (!location && shown[0]) {
+    const [first] = shown;
+    location = { file: first.file, line: first.line, column: first.column };
+  }
+
   return {
     kind,
     heading,
+    hint: kind === 'compile' ? null : hintFor(message, components[0] ?? null),
     detail,
     location: location && {
       ...location,
@@ -196,11 +215,74 @@ export function describeError(failure, cwd = process.cwd()) {
       own: !frame.installed,
     })),
     hidden: all.length - shown.length,
-    components: components.reverse(),
+    components: [...components].reverse(),
   };
 }
 
+/**
+ * What to do about one of React's own errors, said about the component it
+ * names: React's message says what is wrong with the value, in React's
+ * terms, and none of them says which component returned it or what a fix
+ * looks like. Null for any other error.
+ */
+export function hintFor(message, component) {
+  const who = component ?? 'A component';
+  const objects = message.match(
+    /^Objects are not valid as a React child \(found: (.*?)\)\./,
+  );
+  if (objects) {
+    const found = objects[1].startsWith('[object ')
+      ? `a ${objects[1].slice(8, -1)}`
+      : `an ${objects[1]}`;
+    return (
+      `${who} rendered ${found} where React wants something to draw: an ` +
+      'element, text inside a `<text>`, or a list of those. To show a ' +
+      'value, make it a string inside a `<text>`: ' +
+      '`<text>{JSON.stringify(value)}</text>`. Note that `{{ … }}` in JSX ' +
+      'is an object, not a block.'
+    );
+  }
+  if (
+    /is an async Client Component|async\/await is not yet supported/.test(
+      message,
+    )
+  ) {
+    return (
+      `${who} returned a Promise: it is an async function, or returns a ` +
+      '`.then()` chain. A component returns what to draw right away: load ' +
+      'the data in a `useEffect`, keep it in `useState`, and draw from that.'
+    );
+  }
+  if (/^Element type is invalid/.test(message)) {
+    return (
+      `${who} renders an element whose type is not a component: check the ` +
+      `import of each capitalised tag in ${who}, and that the module ` +
+      'exports it under that name.'
+    );
+  }
+  if (/^Functions are not valid as a React child/.test(message)) {
+    return (
+      `${who} rendered a function where React wants an element: return the ` +
+      'JSX itself, or write the function as a component, `<Name />`.'
+    );
+  }
+  return null;
+}
+
 export const mono = { fontFamily: '$monoFamily', fontSize: 12 };
+
+/** A sentence with `code` in backticks, as nested text: the backticked
+ * parts in the code face, the rest as it is. The terminal gets the
+ * backticks; a window can say it in type. */
+export function codeSpans(sentence) {
+  return sentence
+    .split('`')
+    .map((part, i) =>
+      i % 2 === 1
+        ? h('text', { key: i, style: { ...mono, fontSize: 13 } }, part)
+        : part,
+    );
+}
 
 /**
  * A row that opens a source line: drawn pressed on the press and hovered
@@ -367,6 +449,40 @@ export function Excerpt({ file, excerpt, column, openSource }) {
 }
 
 /**
+ * A few lines of code to read rather than open, coloured the way an excerpt
+ * is: an example of what to write.
+ */
+export function CodeBlock({ source }) {
+  const lines = source.split('\n');
+  const spans = highlightLines(lines);
+  return h(
+    'box',
+    {
+      style: {
+        backgroundColor: '$surfaceHover',
+        borderRadius: '$radius',
+        padding: 12,
+      },
+    },
+    lines.map((line, i) =>
+      h(
+        'text',
+        { key: i, style: { ...mono, color: '$text', textWrap: 'nowrap' } },
+        spans[i].length === 0
+          ? ' '
+          : placeSpans(spans[i]).map((span, j) =>
+              h(
+                'text',
+                { key: j, style: { color: SYNTAX[span.kind] } },
+                span.text,
+              ),
+            ),
+      ),
+    ),
+  );
+}
+
+/**
  * The window itself. `onCloseRequest` is the host's to give: without one,
  * closing the only window there is ends the app, as closing an app's primary
  * window does. `openSource` opens `{ file, line, column }`: the editor by
@@ -398,6 +514,15 @@ export function ErrorWindow({
       info.heading,
     ),
   ];
+  if (info.hint) {
+    children.push(
+      h(
+        'text',
+        { key: 'hint', style: { color: '$text', fontSize: 13 } },
+        codeSpans(info.hint),
+      ),
+    );
+  }
   if (info.components.length > 0) {
     children.push(
       h(

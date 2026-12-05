@@ -34,8 +34,14 @@ export const STACK_FRAME =
 // component and land on whatever application frame happens to be deeper in
 // the render stack — usually the `render()` call at startup, which looks
 // like an answer and isn't.
+//
+// React DevTools is in the list for the same reason: under `react-x11 dev
+// --devtools` its backend wraps the reconciler's `scheduleRefresh`, so every
+// error a hot reload brings out has its wrapper on the stack below React's
+// frames — and it was the one frame left to show, which put a line of
+// react-devtools-core in front of someone whose component returned `{}`.
 const REACT_RUNTIME =
-  /[\\/]node_modules[\\/](react|react-dom|react-reconciler|react-refresh|scheduler)[\\/]/;
+  /[\\/]node_modules[\\/](react|react-dom|react-reconciler|react-refresh|react-devtools-core|react-devtools-shared|scheduler)[\\/]/;
 const SELF_DIR = dirname(fileURLToPath(import.meta.url)) + sep;
 
 export function isInternalFrame(file) {
@@ -46,6 +52,12 @@ export function isInternalFrame(file) {
     REACT_RUNTIME.test(file)
   );
 }
+
+// The reconciler's own frames — the work loop, not `react`'s hooks or this
+// renderer's host config, which a component calls into and which throw with
+// the component's frame right under them.
+const RECONCILER =
+  /[\\/]node_modules[\\/](react-dom|react-reconciler|scheduler)[\\/]/;
 
 // GUI editors: navigate their registered URI scheme (same idea as
 // https://github.com/sidorares/show-component, minus the browser) instead of
@@ -383,6 +395,9 @@ export function stackFrames(stack) {
       line: Number(lineStr),
       column: Number(columnStr),
       internal: isInternalFrame(file),
+      // the work loop: what is below it called into React, and what is
+      // above it is what React was running
+      reconciler: RECONCILER.test(file),
       installed: file.includes(`${sep}node_modules${sep}`),
     });
   }

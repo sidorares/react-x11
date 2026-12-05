@@ -107,6 +107,33 @@ function moduleReady(hot, url, exportsMap) {
   }
 }
 
+// Every component a hot module registered, by its id, the latest version of
+// each last. React's errors and component stacks name a component and no
+// more; this is how `react-x11 dev` finds the function behind the name, to
+// open its source (src/cli/errorwindow.js).
+const registered = new Map();
+
+/**
+ * The component registered under `name` — its `displayName` or function
+ * name — most recently, or null. A name two modules both use answers with
+ * whichever was registered last, which is the one just edited.
+ */
+export function componentNamed(name) {
+  const types = [...registered.values()];
+  for (let i = types.length - 1; i >= 0; i--) {
+    const type = types[i];
+    const fn = typeof type === 'function' ? type : (type?.render ?? type?.type);
+    if (
+      type?.displayName === name ||
+      fn?.displayName === name ||
+      fn?.name === name
+    ) {
+      return type;
+    }
+  }
+  return null;
+}
+
 // The injected prelude and footer reach everything through this default
 // export: inside a hot module, named imports are rewritten to live
 // bindings that initialize in a microtask, and module-scope code runs
@@ -114,7 +141,10 @@ function moduleReady(hot, url, exportsMap) {
 export default {
   register(type, id) {
     RefreshRuntime.register(type, id);
+    registered.delete(id);
+    registered.set(id, type);
   },
+  componentNamed,
   createSignatureFunctionForTransform:
     RefreshRuntime.createSignatureFunctionForTransform,
   moduleReady,
