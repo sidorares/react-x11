@@ -43,6 +43,8 @@ export function Checkbox({
   disabled = false,
   native,
   style,
+  onFocus,
+  onBlur,
   ...boxProps
 }) {
   const theme = useTheme();
@@ -55,8 +57,12 @@ export function Checkbox({
     pressed,
     props,
     style: controlStyle,
-  } = useControl(disabled, () =>
-    onChange?.(changeEvent('checkbox', name, !checked)),
+  } = useControl(
+    disabled,
+    () => onChange?.(changeEvent('checkbox', name, !checked)),
+    // through the hook, not the spread: an `onFocus` in `boxProps` would
+    // replace the hook's, and the ring would stop following the focus
+    { onFocus, onBlur },
   );
 
   // Native mode swaps only the well: AppKit's checkbox bezel at its natural

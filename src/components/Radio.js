@@ -61,7 +61,15 @@ export function RadioGroup({
   );
 }
 
-export function Radio({ value, children, label, disabled = false, native }) {
+export function Radio({
+  value,
+  children,
+  label,
+  disabled = false,
+  native,
+  onFocus,
+  onBlur,
+}) {
   const theme = useTheme();
   const app = useAppOrNull();
   const nativeControls = useNativeControls(native);
@@ -78,9 +86,13 @@ export function Radio({ value, children, label, disabled = false, native }) {
     pressed,
     props,
     style: controlStyle,
-  } = useControl(disabled, () => {
-    if (!selected) group.emit(value);
-  });
+  } = useControl(
+    disabled,
+    () => {
+      if (!selected) group.emit(value);
+    },
+    { onFocus, onBlur },
+  );
   // The arrows are the group's, and they are all this handler is for: Space
   // and Enter are the click core makes of them on anything with an `onClick`
   // (issue #329), which for a radio is `useControl`'s. A disabled radio takes

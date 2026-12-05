@@ -441,12 +441,18 @@ included:
 | `name`               | field name, for form libraries            |
 | `children` / `label` | label to the right of the 16px check well |
 | `disabled`           | inert, dimmed                             |
+| `onFocus` / `onBlur` | the keyboard focus arrived or left        |
+
+Focus events do not bubble, so the control's own `onFocus` and `onBlur` are
+where an app hears the focus move onto it — by a press, Tab or `focus()`.
+They run after the widget's own, which keep the focused border and the ring
+in step, and `Radio`, `Switch` and `Button` take them the same way.
 
 ### `Radio` / `RadioGroup`
 
 `RadioGroup` takes `value`, `onChange(ev)`, `name`, `style` and any box
-props; each `Radio` takes only its `value`, `children`/`label` and
-`disabled`, so per-radio styling goes on the group. A `Radio` outside a
+props; each `Radio` takes only its `value`, `children`/`label`,
+`disabled` and `onFocus`/`onBlur`, so per-radio styling goes on the group. A `Radio` outside a
 `RadioGroup` throws. Arrow keys move the selection in **mount order**,
 wrapping (Up/Left back, Down/Right forward); click or Space selects the
 focused one.

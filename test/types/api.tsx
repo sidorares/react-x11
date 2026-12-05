@@ -1263,7 +1263,14 @@ function Widgets() {
         >
           <Radio value="a">A</Radio>
           <Radio value="b" label="B" />
+          {/* the focus moving, heard on the radio itself */}
+          <Radio
+            value="c"
+            onFocus={(ev) => void ev.target.focus}
+            onBlur={(ev) => void ev.target}
+          />
         </RadioGroup>
+        <Checkbox onFocus={(ev) => void ev.target} onBlur={() => {}} />
 
         <Select<number>
           value={1}

@@ -247,8 +247,17 @@ export function useDirection() {
  * than an ancestor of it. There the press is React state, which costs one
  * render for a discrete event that in the ordinary case was about to
  * re-render anyway when the value changed.
+ *
+ * `onFocus`/`onBlur` are the caller's: they run after the hook's own, with
+ * the event, so an app hears the focus move without taking the state that
+ * draws the focused border and the ring away from the widget. Core's focus
+ * events do not bubble, so this is the only place a handler can hear it.
  */
-export function useControl(disabled, onActivate, { styled = false } = {}) {
+export function useControl(
+  disabled,
+  onActivate,
+  { styled = false, onFocus, onBlur } = {},
+) {
   const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
   // …and whether that focus is the kind that shows: the `:focus-visible`
@@ -272,13 +281,18 @@ export function useControl(disabled, onActivate, { styled = false } = {}) {
     // modifiers, so Shift+Enter still reads as a shift-click.
     onClick: (ev) => onActivate?.(ev),
   };
+  // the caller's, whatever the state: a styled control keeps no focus
+  // state of its own, and a disabled one may still be told of a blur
+  const heard = {};
+  if (onFocus) heard.onFocus = onFocus;
+  if (onBlur) heard.onBlur = onBlur;
   const props = disabled
     ? // the node still has to *say* it is disabled: `:disabled` style
       // blocks, the focus rule and the AT-SPI ENABLED state all read the
       // prop off the node, not off the widget's closure
-      { disabled: true }
+      { disabled: true, ...heard }
     : styled
-      ? activation
+      ? { ...activation, ...heard }
       : {
           ...activation,
           onMouseEnter: () => setHover(true),
@@ -294,11 +308,13 @@ export function useControl(disabled, onActivate, { styled = false } = {}) {
           onFocus: (ev) => {
             setFocused(true);
             setFocusVisible(ev?.target?.states?.[':focus-visible'] === true);
+            onFocus?.(ev);
           },
-          onBlur: () => {
+          onBlur: (ev) => {
             setFocused(false);
             setFocusVisible(false);
             setPressed(false);
+            onBlur?.(ev);
           },
         };
   return {

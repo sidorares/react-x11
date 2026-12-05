@@ -21,6 +21,7 @@ import type {
   DropAccept,
   DropEvent,
   DropTargetProps,
+  FocusEvent,
   KeyboardEvent,
   MouseEvent,
 } from './events.js';
@@ -380,6 +381,11 @@ export interface RadioProps<T = unknown> extends NativeControlProp {
   children?: ReactNode;
   label?: string;
   disabled?: boolean;
+  /** The radio took the keyboard focus — by a press, Tab, `focus()` or the
+   *  group's arrow keys. Focus events do not bubble, so a handler on a box
+   *  around it hears nothing. */
+  onFocus?: (ev: FocusEvent<DrawnNode>) => void;
+  onBlur?: (ev: FocusEvent<DrawnNode>) => void;
 }
 export function Radio<T = unknown>(props: RadioProps<T>): ReactNode;
 
