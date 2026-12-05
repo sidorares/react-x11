@@ -371,6 +371,49 @@ test(
 );
 
 test(
+  'a wrong return, through reloads under --devtools: each window names the return, never a line of the tooling',
+  { skip },
+  async () => {
+    // Under --devtools a reload runs through react-devtools-core's wrapper
+    // around scheduleRefresh, which was the only frame React's own errors
+    // left to show.
+    const devtools = await fakeDevTools();
+    const s = devSession({ 'app.jsx': component() }, 'app.jsx', [], {
+      DEV_DEVTOOLS: '1',
+      REACT_X11_DEVTOOLS_PORT: String(devtools.port),
+    });
+    try {
+      await s.next(RENDER('v1'), 'the first render');
+      await s.write('app.jsx', component({ version: 'v2', body: '{}' }));
+      await s.next(
+        /DEV thrown rendering App\. App rendered an object with keys \{\} where React wants something to draw/,
+        'the hint, in the terminal too',
+      );
+      const described = JSON.parse(
+        (await s.next(/DESCRIBE (\{"heading":"Error: Objects.*)\n/))[1],
+      );
+      // the return, line 10 of component()'s module
+      assert.strictEqual(described.where, 'app.jsx:10:3');
+      assert.deepStrictEqual(described.frames, []);
+      await s.next(WINDOWS('app.jsx — error'), 'the error window');
+
+      await s.write('app.jsx', component({ version: 'v3', body: '[]' }));
+      await s.next(
+        /DEV App returns `\[\]` \(line 10\), an empty list/,
+        'the return that drew nothing, as the file has it now',
+      );
+      await s.next(WINDOWS(EMPTY_WINDOW), 'the empty window');
+
+      await s.write('app.jsx', component({ version: 'v4' }));
+      await s.next(WINDOWS(APP_WINDOW), 'the app again');
+    } finally {
+      s.stop();
+      await devtools.close();
+    }
+  },
+);
+
+test(
   'a save that does not compile is shown beside the running app, which keeps its state',
   { skip },
   async () => {

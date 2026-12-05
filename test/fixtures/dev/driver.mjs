@@ -5,6 +5,7 @@
 // Nothing here imports the renderer before runDev has registered the hot
 // loader — that order is the command's to keep, and the test is of it.
 import { runDev } from '../../../src/cli/dev.js';
+import { describeError } from '../../../src/cli/errorwindow.js';
 
 // `npm test` runs every module under test/, this one included, with no file
 // to hand it; that run is not a session, and ends here.
@@ -34,7 +35,34 @@ await runDev(process.argv[2], {
     const { createRoot } = await import('../../../src/index.js');
     const { createMockApp } = await import('../../../src/testing/mock-app.js');
     app = createMockApp();
-    return createRoot({ app, ...options });
+    // What the error window says about each render error, as one JSON line:
+    // the sessions assert on the window's content, not only that it came.
+    const { onUncaughtError } = options;
+    return createRoot({
+      app,
+      ...options,
+      onUncaughtError(error, info) {
+        // after the command's own handler, which tags the error with the
+        // component the window opens
+        const result = onUncaughtError(error, info);
+        if (!info?.handler) {
+          const { heading, location, frames, components } = describeError({
+            kind: 'render',
+            error,
+            componentStack: info?.componentStack,
+          });
+          console.log(
+            `DESCRIBE ${JSON.stringify({
+              heading,
+              where: location?.where ?? null,
+              frames: frames.map((f) => f.where),
+              components,
+            })}`,
+          );
+        }
+        return result;
+      },
+    });
   },
 });
 console.log('READY');

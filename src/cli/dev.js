@@ -220,6 +220,14 @@ export async function runDev(file, options = {}) {
     return null;
   };
 
+  const RENDERED_BY = Symbol.for('react-x11.renderedBy');
+  // A component's function through memo and forwardRef, or null.
+  const componentFunction = (type, depth = 0) => {
+    if (typeof type === 'function') return type;
+    if (type == null || typeof type !== 'object' || depth > 4) return null;
+    return componentFunction(type.render ?? type.type, depth + 1);
+  };
+
   // What `node file.jsx …args` would hand the app.
   process.argv = [process.argv[0], path, ...args];
 
@@ -350,7 +358,7 @@ export async function runDev(file, options = {}) {
         : null,
       empty && !failure
         ? React.createElement(EmptyWindow, {
-            App,
+            App: currentApp(),
             title: `${basename(path)} — nothing rendered`,
             devtools: envFlag(process.env.REACT_X11_DEVTOOLS),
             onCloseRequest: () => {
@@ -362,6 +370,11 @@ export async function runDev(file, options = {}) {
     );
   };
   const render = () => root.render(tree());
+  // `App` is the version the first import made; Fast Refresh swaps what
+  // React renders for the latest one in its family, and that is the one
+  // whose source says what it returns now.
+  const currentApp = () =>
+    RefreshRuntime.getFamilyByType?.(App)?.current ?? App;
 
   // Whether anything of the app's is on screen: a root child that is not
   // one of dev's windows, or the dev window with something in it.
@@ -396,7 +409,7 @@ export async function runDev(file, options = {}) {
       emptyTimer = null;
       if (renderFailure || compileFailure || empty || emptyDismissed) return;
       if (appCommitted()) return;
-      const info = describeEmpty(App);
+      const info = describeEmpty(currentApp());
       log(
         `${reasonOf(info)}${info.location ? ` (${info.location.where})` : ''} ` +
           'A window says so until it renders something; if the app has no ' +
@@ -440,11 +453,34 @@ export async function runDev(file, options = {}) {
         return;
       }
       console.error(error);
-      const chain = describeError({
+      const failure = {
         kind: 'render',
         error,
         componentStack: info?.componentStack,
-      }).components;
+      };
+      const { components: chain, hint } = describeError(failure);
+      // React's own errors name the component and no more: tagged with the
+      // one hot modules registered under that name, the way the renderer
+      // tags its own (src/Reconciler.js, `renderedBy`), the window opens its
+      // source
+      const component = componentFunction(
+        Refresh.componentNamed?.(chain[chain.length - 1]),
+      );
+      if (
+        component &&
+        error !== null &&
+        typeof error === 'object' &&
+        !Object.hasOwn(error, RENDERED_BY)
+      ) {
+        try {
+          Object.defineProperty(error, RENDERED_BY, {
+            value: component,
+            configurable: true,
+          });
+        } catch {
+          // a frozen error keeps its stack's answer
+        }
+      }
       // Already showing one: this came out of the error window itself, or
       // the tree failed again before a reload — the terminal has it, and a
       // window answering its own failure by mounting itself again would
@@ -452,13 +488,10 @@ export async function runDev(file, options = {}) {
       if (renderFailure) return;
       log(
         (chain.length > 0 ? `thrown rendering ${chain.join(' › ')}. ` : '') +
+          (hint ? `${hint} ` : '') +
           `Fix it and save: ${name} is mounted again on the next reload.`,
       );
-      renderFailure = {
-        kind: 'render',
-        error,
-        componentStack: info?.componentStack,
-      };
+      renderFailure = failure;
       setImmediate(render);
     },
   });

@@ -16,7 +16,15 @@
 import { relative } from 'node:path';
 import React from 'react';
 import { functionLocation, openInEditor, openUrl } from '../editor.js';
-import { Excerpt, excerptOf, mono, SourceLink } from './errorwindow.js';
+import {
+  CodeBlock,
+  codeSpans,
+  Excerpt,
+  excerptOf,
+  mono,
+  SourceLink,
+} from './errorwindow.js';
+import { componentReturns, DRAWS_NOTHING } from './returns.js';
 
 const h = React.createElement;
 
@@ -39,7 +47,9 @@ function renderFunction(type, depth = 0) {
  * Whether `fn`'s source is a function body with no `return` in it — a
  * block, where an arrow function with an expression body returns what the
  * expression is. Read off the compiled source, which keeps the statements
- * the developer wrote; a class says nothing.
+ * the developer wrote; a class says nothing. The fallback for when babel
+ * cannot read the returns (src/cli/returns.js): a `return` in a callback
+ * counts here, where it does not there.
  */
 function bodyWithoutReturn(source) {
   if (/^class\b/.test(source)) return false;
@@ -50,9 +60,11 @@ function bodyWithoutReturn(source) {
 
 /**
  * What the window says about `App`, the component that rendered nothing:
- * `{ name, missingReturn, hasJsx, location, excerpt }`. `location` is where
- * it is declared (`{ file, line, column, where }`) and `excerpt` its source
- * from there to its closing brace, both null when they cannot be found.
+ * `{ name, missingReturn, hasJsx, returns, location, excerpt }`. `returns`
+ * is what its `return`s hand back (src/cli/returns.js), null when they
+ * cannot be read; `location` is where it is declared (`{ file, line, column,
+ * where }`) and `excerpt` its source from there to its closing brace, the
+ * returns that draw nothing marked, both null when they cannot be found.
  */
 export function describeEmpty(App, cwd = process.cwd()) {
   const fn = renderFunction(App);
@@ -64,11 +76,20 @@ export function describeEmpty(App, cwd = process.cwd()) {
   } catch {
     // a proxy or a native function: no source to read
   }
-  const missingReturn = source !== '' && bodyWithoutReturn(source);
+  const read = componentReturns(fn);
+  const returns = read?.returns ?? null;
+  const missingReturn = read
+    ? read.block && read.returns.length === 0
+    : source !== '' && bodyWithoutReturn(source);
   // compiled JSX: the classic runtime's createElement, or the automatic one's
   const hasJsx = /\b(?:createElement|jsxs?|jsxDEV|_jsxs?)\(/.test(source);
 
   const at = functionLocation(fn);
+  const marked = new Set(
+    (returns ?? [])
+      .filter((ret) => DRAWS_NOTHING.has(ret.kind))
+      .map((ret) => ret.line),
+  );
   let excerpt = at ? excerptOf(at.file, at.line, 0, MAX_LINES - 1) : null;
   if (excerpt) {
     // down to the brace that closes the declaration: the first line after
@@ -81,19 +102,75 @@ export function describeEmpty(App, cwd = process.cwd()) {
         line.text.match(/^\s*/)[0].length <= indent,
     );
     if (end !== -1) excerpt = excerpt.slice(0, end + 1);
-    // the declaration is not an error, so no line is marked as one
-    excerpt = excerpt.map((line) => ({ ...line, at: false }));
+    // a return that draws nothing below what fits: the lines around it
+    const last = excerpt[excerpt.length - 1].number;
+    const below = [...marked].find((line) => line > last);
+    if (below !== undefined) excerpt = excerptOf(at.file, below);
+    // the returns that draw nothing are marked; the declaration is not an
+    // error
+    excerpt = excerpt.map((line) => ({ ...line, at: marked.has(line.number) }));
   }
   return {
     name,
     missingReturn,
     hasJsx,
+    returns,
     location: at && {
       ...at,
       where: `${relative(cwd, at.file) || at.file}:${at.line}:${at.column}`,
     },
     excerpt,
   };
+}
+
+/** Why a return of `kind` draws nothing, in a sentence about `name`. */
+function whyNothing(name, ret) {
+  const on = ` (line ${ret.line})`;
+  const text = ret.text ?? 'undefined';
+  switch (ret.kind) {
+    case 'null':
+      return (
+        `${name} returns \`null\`${on}, which is how a component says it ` +
+        'has nothing to draw. Return what it should show.'
+      );
+    case 'undefined':
+      return (
+        `${name} returns \`${ret.text ?? 'undefined'}\`${on}, so it ` +
+        'returns `undefined`. A component shows what it returns.'
+      );
+    case 'boolean':
+      return (
+        `${name} returns \`${text}\`${on}. React draws nothing for \`true\` ` +
+        'and `false` — that is what lets `{ready && <text>…</text>}` stand ' +
+        'for nothing. Return an element.'
+      );
+    case 'empty-array':
+      return (
+        `${name} returns \`[]\`${on}, an empty list: React draws each ` +
+        'element in a list, and there are none. Return the element itself, ' +
+        'or a list with elements in it.'
+      );
+    case 'empty-string':
+      return (
+        `${name} returns an empty string${on}, which React draws as nothing. ` +
+        'Text goes in a `<text>`, inside a `<window>`.'
+      );
+    case 'function':
+      return (
+        `${name} returns a function${on}, \`${text}\`, where React wants an ` +
+        'element: it draws elements, never functions. Return the JSX ' +
+        'itself, not a function that makes it.'
+      );
+    case 'component':
+      return (
+        `${name} returns \`${text}\`${on}, the component itself rather than ` +
+        `an element of it: write \`<${text} />\`.`
+      );
+    case 'symbol':
+      return `${name} returns a Symbol${on}, which React does not draw.`;
+    default:
+      return null;
+  }
 }
 
 /** What the window tells the developer is the likely reason, in a sentence. */
@@ -111,23 +188,55 @@ export function reasonOf(info) {
       'component shows what it returns.'
     );
   }
-  return (
-    `${info.name} returned \`null\` or \`undefined\`, so there is no ` +
-    '<window> and nothing to put in one. A component shows what it returns.'
-  );
-}
-
-/** A sentence with `code` in backticks, as nested text: the backticked
- * parts in the code face, the rest as it is. The terminal gets the
- * backticks; a window can say it in type. */
-function codeSpans(sentence) {
-  return sentence
-    .split('`')
-    .map((part, i) =>
-      i % 2 === 1
-        ? h('text', { key: i, style: { ...mono, fontSize: 13 } }, part)
-        : part,
+  const returns = info.returns ?? [];
+  const nothing = returns.filter((ret) => DRAWS_NOTHING.has(ret.kind));
+  // every return draws nothing, or only one does: that is the one
+  if (
+    nothing.length === 1 ||
+    (nothing.length > 0 && nothing.length === returns.length)
+  ) {
+    return whyNothing(info.name, nothing[0]);
+  }
+  if (nothing.length > 1) {
+    const lines = nothing.map((ret) => ret.line).join(', ');
+    return (
+      `${info.name}'s returns on lines ${lines} draw nothing; this render ` +
+      `took one of them. ${whyNothing(info.name, nothing[0])}`
     );
+  }
+  const what =
+    '`null`, `undefined`, `true`, `false`, an empty string or an empty list';
+  const and = returns.filter((ret) => ret.kind === 'and');
+  if (and.length === 1 && returns.length === 1) {
+    return (
+      `${info.name} returns \`${and[0].text}\` (line ${and[0].line}). An ` +
+      '`a && b` is `a` itself when `a` is not true, and React draws `false`, ' +
+      '`null` and `undefined` as nothing. Here that is everything ' +
+      `${info.name} draws: return the window either way, and put the ` +
+      'condition inside it.'
+    );
+  }
+  const listed = returns
+    .filter((ret) => ret.text)
+    .map((ret) => `\`${ret.text}\` (line ${ret.line})`);
+  if (listed.length === 1) {
+    return (
+      `${info.name} returned something React draws as nothing: ${what}. It ` +
+      `returns ${listed[0]}, which came to such a value on this render.`
+    );
+  }
+  if (listed.length > 1) {
+    return (
+      `${info.name} returned something React draws as nothing: ${what}. It ` +
+      `returns ${listed.join(', ')}, and one of them came to such a value ` +
+      'on this render.'
+    );
+  }
+  return (
+    `${info.name} returned ${what}, which React draws as nothing, so there ` +
+    'is no <window> and nothing to put in one. A component shows what it ' +
+    'returns.'
+  );
 }
 
 const EXAMPLE = [
@@ -204,17 +313,7 @@ export function EmptyWindow({
         { style: { ...muted, fontWeight: 600 } },
         'A component that shows something returns it — react-x11 dev puts it in a window:',
       ),
-      h(
-        'box',
-        {
-          style: {
-            backgroundColor: '$surfaceHover',
-            borderRadius: '$radius',
-            padding: 12,
-          },
-        },
-        h('text', { style: { ...mono, color: '$text' } }, EXAMPLE),
-      ),
+      h(CodeBlock, { source: EXAMPLE }),
     ),
   );
   if (devtools) {
