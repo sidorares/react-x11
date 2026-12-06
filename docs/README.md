@@ -1,11 +1,12 @@
 # react-x11 documentation
 
-react-x11 renders one React tree to four backends: **X11** (a Linux desktop,
-a forwarded display, XQuartz), **Cocoa** (a native Mac app, no X server
-anywhere), **win32**, and an opt-in native **Wayland** backend. The same
-tree, components, styles and hooks run on all of them, and `createRoot()`
-picks — Cocoa on macOS and win32 on Windows where their bridges are
-installed, X11 otherwise. Every page below is about every backend unless it
+react-x11 renders one React tree to four officially supported backends:
+**X11** (a Linux desktop, a forwarded display, XQuartz), **Cocoa** (a native
+Mac app, no X server anywhere), **win32** (a native Windows app) and
+**Wayland** (a native Wayland client). The same tree, components, styles and
+hooks run on all of them, and `createRoot()` picks — Cocoa on macOS and
+win32 on Windows where their bridges are installed, X11 otherwise. Wayland
+is opt-in, with `REACT_X11_BACKEND=wayland`. Every page below is about every backend unless it
 says otherwise; where a backend changes the answer, it is called out where
 the answer is.
 
@@ -72,6 +73,9 @@ the answer is.
 - [notifications.md](notifications.md) — `notify()` and `useNotifier()`:
   banners through the best available rung, updated in place, and what the
   user did with them.
+- [media.md](media.md) — cameras, microphones, speakers and the screen as
+  tracks: `useMediaDevices()`, `useUserMedia()`, `getDisplayMedia`, and
+  which backend has which.
 - [desktop-calendar.md](desktop-calendar.md) — `useDesktopCalendarEvents()`:
   the user's real events, with no credential, via EventKit or Evolution
   Data Server.
@@ -87,8 +91,8 @@ the answer is.
 - [remote.md](remote.md) — running on one machine and drawing to a display
   on another: `ssh -X` vs `-Y`, what the protocol costs on a link, the other
   X servers.
-- [wayland-backend.md](wayland-backend.md) — the opt-in native Wayland
-  backend: what runs, and what is still open.
+- [wayland-backend.md](wayland-backend.md) — the Wayland backend: choosing
+  it, what runs, and what is still open.
 - [windows.md](windows.md) — the win32 backend: choosing it, installing the
   bridge, what maps and what does not.
 - [windows-integrations.md](windows-integrations.md) — what an app on

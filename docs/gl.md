@@ -137,12 +137,13 @@ nothing should: on X11 a listener there takes the event away from the tree
 
 A `<glarea>`'s children are drawn above it — a legend, a toolbar, a label
 over the scene — laid out in its box and hit before it. They are ordinary
-elements. On the Cocoa backend they composite with the GL frame,
-translucency and all. On X11 each is drawn on an opaque pane over the
-surface, so what a child leaves unpainted shows the surface's `clearColor`
+elements. On the Cocoa, Windows and Wayland backends they composite with
+the GL frame, translucency and all. On X11 each is drawn on an opaque pane
+over the surface, so what a child leaves unpainted shows the surface's
+`clearColor`
 ([elements.md](elements.md#glarea) has the table).
 `useSupports('glOverlay')` asks whether a connection draws them;
-`examples/labs/gl-overlay.jsx` runs one on both backends.
+`examples/labs/gl-overlay.jsx` runs one on every backend.
 
 The answer is no on XQuartz: the macOS window server composites every GL
 surface there above everything the X server draws. The children are laid out
