@@ -184,8 +184,9 @@ its content inside. Windows take no `scale`
 
 ## `<window>`
 
-A real toplevel window — an X11 window, or an `NSWindow` on the Cocoa
-backend; the flex, paint and event root for its subtree.
+A real toplevel window — an X11 window, an `NSWindow` on the Cocoa
+backend, an HWND on win32 or an `xdg_toplevel` on Wayland; the flex, paint
+and event root for its subtree.
 
 | prop                        |                                                                                                               |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -2083,6 +2084,11 @@ frame.
   fill is tinted by `clearColor`, and no compositor helps. Without SHAPE
   (`react-x11/test`'s server) a pane is the child's whole rectangle,
   `clearColor` where unpainted.
+- **Windows**: a DirectComposition visual above the window's swap chains,
+  composited like the Cocoa layer, so translucency blends with the GL
+  frame. Text on it is grayscale rather than ClearType.
+- **Wayland**: an offscreen target the window blends over the surface,
+  translucent as on Cocoa.
 
 A child that only moves (its `left` or `top`) is not repainted — on Cocoa
 its layer moves, and on X11 its pixels are copied and only uncovered strips
@@ -2141,7 +2147,7 @@ the pointer — the switch for dropping such a listener.
 
 A scene graph over `onDraw` is `@react-x11/components/three`. See
 `examples/viewer3d.jsx` for the raw form, and `examples/labs/gl-overlay.jsx`
-for a HUD over a surface on both backends, and beside it on XQuartz.
+for a HUD over a surface on every backend, and beside it on XQuartz.
 
 ---
 

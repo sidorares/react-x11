@@ -22,8 +22,8 @@ components, hooks, synthetic events.
 
 ### Four backends, one tree
 
-The same components, the same hooks and the same `style` objects run on all
-of them. The two that are mature:
+react-x11 officially supports four backends. The same components, hooks and
+`style` objects run on all of them:
 
 - **X11** ([the flagship](docs/remote.md)) — a Linux desktop, a display
   forwarded over `ssh -X`, `Xvfb` in CI, a thin client, or macOS through
@@ -35,34 +35,39 @@ of them. The two that are mature:
   open/save panels, native notifications, Core Animation compositing. No X
   server anywhere. It rides on
   [`@windowkit/appkit`](https://www.npmjs.com/package/@windowkit/appkit), a
-  thin mechanism-only Objective-C++ bridge — an optional dependency shipping
-  prebuilds, absent on Linux installs.
+  thin mechanism-only Objective-C++ bridge.
+- **Windows** ([docs/windows.md](docs/windows.md)) — Win32 windows composited
+  by DWM through DirectComposition, Direct2D drawing and DirectWrite text,
+  the system's own control bezels, an IME, a UI Automation screen-reader
+  bridge and the taskbar's own surfaces
+  ([docs/windows-integrations.md](docs/windows-integrations.md) is the
+  measured list). It rides on
+  [`@windowkit/win32`](https://www.npmjs.com/package/@windowkit/win32),
+  a bridge shaped like the Cocoa one.
+- **Wayland** ([docs/wayland-backend.md](docs/wayland-backend.md)) — a
+  native Wayland client on mutter, sway and labwc, with no Xwayland in the
+  path: the wire protocol in JavaScript and a GLES rasterizer of its own, an
+  input method, drag and drop, and layer-shell docks and panels.
 
+The native bridges are optional dependencies that ship prebuilt, so an
+install on a platform that cannot use one just skips it.
 `createRoot()` picks for you: **Cocoa on macOS** and **win32 on Windows**
 when the matching bridge is installed, X11 via `$DISPLAY` everywhere else —
 and X11 on either of those without its bridge, so an XQuartz or WSLg setup
-keeps working. `createRoot({ backend: 'x11' })` or `REACT_X11_BACKEND=x11`
-pins it. On macOS the app's JS runs on a worker
-while AppKit keeps the main thread, so a menu, a drag or a live resize never
-stops it — `node app.js` is enough, and `REACT_X11_THREADED=0` keeps the
-main thread ([docs/macos.md](docs/macos.md#js-on-a-worker-a-ui-thread-of-the-bridges-own)).
+keeps working. **Wayland is opt-in** (`REACT_X11_BACKEND=wayland`) rather
+than automatic. X11 stays the default on Linux because remote display is the
+flagship reason this project exists, and Wayland has no network
+transparency. `createRoot({ backend })` or `REACT_X11_BACKEND` pins any of
+them. Neither native bridge lets a modal loop stop your JS. On macOS the
+app's JS runs on a worker while AppKit keeps the main thread
+([docs/macos.md](docs/macos.md#js-on-a-worker-a-ui-thread-of-the-bridges-own)).
+On Windows the windows live on a UI thread of the bridge's own. A menu, a
+drag or a live resize keeps timers firing and React committing, with nothing
+to set up.
 
-Two more backends exist beside these, serving the goal of **full
-cross-platform support**, and both are younger than the two above.
-**native Wayland** ([docs/wayland-backend.md](docs/wayland-backend.md)) —
-the wire protocol in JavaScript and a GLES rasterizer of its own, on mutter,
-sway and labwc, with no Xwayland in the path — is opt-in
-(`REACT_X11_BACKEND=wayland`) rather than automatic, because X11 stays the
-default on Linux: the remote case is the flagship reason this project exists
-and Wayland has no network transparency. **Windows**
-([docs/windows.md](docs/windows.md)) — Win32 windows, Direct2D and
-DirectWrite, DWM compositing through DirectComposition — is the default on
-Windows, with the keyboard, an IME, a screen-reader bridge and most of the
-desktop integrations in place
-([docs/windows-integrations.md](docs/windows-integrations.md) is the
-measured list). Each is a backend beside the others rather than a
-replacement for any of them: the same tree, the same components, the same
-`style` objects.
+The backends are not identical, and each page says where they differ.
+[Where the backends differ](#where-the-backends-differ) below is the short
+list.
 
 Layout is [yoga-layout](https://www.npmjs.com/package/yoga-layout) (WASM) on
 every backend, and text shaping is [fontkit](https://github.com/foliojs/fontkit)
@@ -131,48 +136,17 @@ That is the shape of the problem this is good at:
   in-process X server, on a machine with no `$DISPLAY`, on macOS. That
   harness is published as `react-x11/test`
   ([docs/testing.md](docs/testing.md)).
-- **you want a Mac app out of the same source** — the Cocoa backend is a
-  real one: system menu bar, native panels and notifications, layer-backed
-  compositing, and a Developer-ID-signed `.app` from either node or bun
-  (the App Store's sandbox takes node only —
-  [docs/packaging.md](docs/packaging.md)).
+- **you want a native app out of the same source** — on macOS the Cocoa
+  backend gives you the system menu bar, native panels and notifications,
+  layer-backed compositing, and a Developer-ID-signed `.app` from either
+  node or bun (the App Store's sandbox takes node only —
+  [docs/packaging.md](docs/packaging.md)). On Windows the win32 backend
+  gives you DirectComposition windows, the tray, the taskbar's jump list and
+  thumbnail toolbar, and the system's own control bezels.
 
 And the shape it is not good at, so you can stop here rather than in week
 three:
 
-- **Windows — today.** The Windows backend is young, and further along than
-  that sounds. Win32 windows composited by DWM through DirectComposition,
-  Direct2D and DirectWrite behind the same contracts the Cocoa backend
-  proved, OpenGL, the keyboard and all five mouse buttons, popups, the
-  clipboard, file dialogs, the tray, the taskbar, global hotkeys,
-  notifications and window states — on a mechanism-only bridge shaped like
-  the Cocoa one, with a test suite and CI of its own. The examples run.
-  Drag and drop works both ways with the desktop, and the taskbar's own
-  surfaces — a thumbnail toolbar, a jump list, recent documents — are there
-  behind a capability, so an app that also runs elsewhere asks
-  `useSupports()` rather than the platform. CJK input goes through an
-  IMM32 input method and screen readers through a UI Automation provider of
-  the project's own, both with gaps worth reading before you rely on them:
-  no voice typing or handwriting (those want a TSF text store), and no
-  caret-by-caret reading inside a text field yet. Nor is there activation —
-  file associations, URL schemes and second launches — so an app that needs
-  any of that on Windows _this month_ still wants Electron or Tauri.
-  [docs/windows-integrations.md](docs/windows-integrations.md) is the
-  measured status and [design/windows.md](design/windows.md) the design. The three
-  targets are not the same app: the desktop-shell half of X11 (`<foreign>`
-  embedding, panel struts, substructure redirect, the window-manager example
-  below) has no macOS or Windows equivalent, and `react-x11/test` drives the
-  X11 backend only. [docs/macos.md](docs/macos.md) says which is which.
-- **native Wayland — today.** The native backend is opt-in and young:
-  windows, text, input, an input method, the clipboard, popups, drag and
-  drop and layer-shell docks and panels run on mutter, sway and labwc, and
-  [docs/wayland-backend.md](docs/wayland-backend.md#not-supported-yet) lists what
-  is left — no multisampling, no `<Frame>` panes, no drag icon. Ordinary
-  application windows also work on a Wayland desktop through Xwayland, which
-  is not going away — but the desktop-shell half of X11 (`<foreign>`
-  embedding, global key grabs, and the window-manager example below) needs a
-  real X session. It is a **target beside X11, not a migration**;
-  [design/wayland.md](design/wayland.md) is the RFC it was built from.
 - **reusing web components.** There is no DOM. Your MUI, your Tailwind and
   your `recharts` do not come with you; the state, data-fetching, validation
   and math libraries mostly do. [docs/ecosystem.md](docs/ecosystem.md) says
@@ -185,7 +159,39 @@ three:
   against a DOM when `scripts` turns them on — and `<Markdown>` beside it
   renders markdown. Both are for documents an app shows; an app that _is_ a
   web app still wants Electron or Tauri.
-- **text entry outside Latin.** See [Known issues](#known-issues).
+- **text entry outside Latin on X11 and Cocoa.** Neither has an input
+  method yet; Windows and Wayland do. See [Known issues](#known-issues).
+
+### Where the backends differ
+
+The tree, the components, the styles and the hooks are shared. What differs
+is what each platform has to give, and every backend page ends with a "Not
+supported yet" list. The differences worth knowing before you pick one:
+
+- **The desktop-shell half is X11's.** `<foreign>` embedding, substructure
+  redirect and the [window-manager example](#window-manager), global key
+  grabs, reading other windows and remote display over `ssh -X` have no
+  Cocoa, Windows or Wayland-client equivalent. On Wayland, panels and docks
+  are layer-shell surfaces instead
+  ([docs/wayland-backend.md](docs/wayland-backend.md#layer-surfaces-docks-panels-wallpapers)).
+- **Input methods** are IMM32 on Windows (no TSF yet, so no voice typing or
+  handwriting) and `zwp_text_input_v3` on Wayland. X11 and Cocoa have none
+  yet ([Known issues](#known-issues)).
+- **Screen readers** are reached through AT-SPI on Linux and UI Automation
+  on Windows. Cocoa has no `NSAccessibility` bridge yet
+  ([docs/accessibility.md](docs/accessibility.md)).
+- **Activation** (`myapp://` links, file associations, second launches)
+  works on Linux and macOS, not yet on Windows
+  ([docs/windows-integrations.md](docs/windows-integrations.md#activation--file-associations-url-schemes-second-launches)).
+- **`react-x11/test`** drives the X11 backend, on every platform
+  ([docs/testing.md](docs/testing.md)). The Cocoa, win32 and Wayland
+  backends have their own tests against fake bridges and protocol mocks.
+- **`<Frame>` panes** run on X11, Cocoa and Windows, not yet on Wayland
+  ([docs/frame.md](docs/frame.md)).
+
+The per-backend pages are the full lists: [macOS](docs/macos.md#not-supported-yet),
+[Windows](docs/windows.md#not-supported-yet) and
+[Wayland](docs/wayland-backend.md#not-supported-yet).
 
 The screenshots below are the X11 backend, rendered headlessly into
 node-x11's in-process server by `npm run screenshots` — which is why they
@@ -251,7 +257,7 @@ function Counter() {
   );
 }
 
-const root = await createRoot(); // Cocoa on macOS, else X11 via $DISPLAY
+const root = await createRoot(); // Cocoa on macOS, win32 on Windows, else X11
 root.render(<Counter />);
 ```
 
@@ -270,14 +276,14 @@ drawn tree. See [docs/elements.md](docs/elements.md) for the full reference.
 
 | element       | what it is                                                                                                                                                                                         |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<window>`    | a real toplevel — an X11 window, or an `NSWindow`; the flex, paint and event root                                                                                                                  |
+| `<window>`    | a real toplevel — an X11 window, an `NSWindow`, an HWND or an `xdg_toplevel`; the flex, paint and event root                                                                                       |
 | `<popup>`     | an undecorated window placed at screen coordinates — menus, tooltips, dropdowns. `anchor` places it against a node; `grab` and `trapFocus` make it modal                                           |
 | `<box>`       | flex container: layout props → yoga, plus backgrounds, borders (solid/dashed, radius), overflow clipping, zIndex. `overflow: 'scroll'` makes it a wheel-scrollable viewport with a drawn scrollbar |
 | `<text>`      | shaped, wrapped text (bidi, ligatures, font fallback); nested `<text>` elements are style spans                                                                                                    |
 | `<textinput>` | single-line editor: caret/selection, clipboard, word select, undo/redo, right-click menu                                                                                                           |
 | `<textarea>`  | the same editor, wrapped and multi-line, scrolling with its content                                                                                                                                |
 | `<image>`     | PNG/JPEG/WebP from `src` (more formats under Bun), natural-size aware; also pixels the server already has                                                                                          |
-| `<canvas>`    | escape hatch: `onDraw={(ctx, {width, height}) => …}` with a canvas-like 2d context (XRender-backed on X11, CoreGraphics on Cocoa)                                                                  |
+| `<canvas>`    | escape hatch: `onDraw={(ctx, {width, height}) => …}` with a canvas-like 2d context (XRender on X11, CoreGraphics on Cocoa, Direct2D on Windows, GLES on Wayland)                                   |
 | `<video>`     | decoded frames the app pushes, on every backend, or a `src` the platform plays itself where it has a player                                                                                        |
 | `<svg>`       | static SVG (paths, shapes, gradients, transforms), sized like `<image>`                                                                                                                            |
 | `<glarea>`    | an OpenGL surface in the layout — see [3D](#3d)                                                                                                                                                    |
@@ -359,7 +365,7 @@ itself.
 ### 3D
 
 `<glarea>` is a GL surface in the layout, with the same `onDraw` over every
-way underneath it — three on the mature backends:
+way underneath it:
 
 - **indirect GLX** (the X11 default) — the GL protocol encoded into the X
   connection, no native bindings and no GPU driver bindings, the same
@@ -373,10 +379,10 @@ way underneath it — three on the mature backends:
 - **Cocoa** — CGL into IOSurface-backed framebuffers, presented as a
   sublayer of the window; shaders and render targets, on any Mac, with no
   X server involved.
-
-The two younger backends have their own: WGL on Windows, composited through
-DirectComposition ([design/windows-gl.md](design/windows-gl.md)), and on Wayland
-a viewport into the window's own GLES target.
+- **Windows** — WGL, composited through DirectComposition
+  ([docs/windows.md](docs/windows.md#3d-glarea)); it needs a vendor OpenGL
+  driver.
+- **Wayland** — a viewport into the window's own GLES target.
 
 ```jsx
 <glarea
@@ -402,8 +408,11 @@ a scroll container from scrolling, like the DOM.
 
 ## Examples
 
-On macOS and Windows these run natively, with no X server; everywhere else
-they need one — and "an X server" is a broader thing than it sounds: your Linux
+On macOS and Windows these run natively, with no X server, and on a Wayland
+desktop `REACT_X11_BACKEND=wayland` runs them as native Wayland clients
+([docs/wayland-backend.md](docs/wayland-backend.md#running-the-examples)).
+Everywhere else they need an X server, which is a broader thing than it
+sounds: your Linux
 desktop, XQuartz, `Xvfb` for automation, `Xephyr` for a disposable screen, a
 VNC server, or your own display reached over `ssh -X` from wherever the
 program actually runs — see [docs/remote.md](docs/remote.md), which is the
@@ -589,10 +598,11 @@ npm run docs:dev     # the documentation site (npm install in website/ first)
 ```
 
 The test suite drives the **X11** backend against node-x11's in-process
-server; the Cocoa backend's own tests run against a fake bridge, and its
-pixels are checked by hand on a Mac. 3D is the other exception: the headless
-path has no GL, so a 3D shot has to be captured from a real server with
-indirect GLX.
+server. The Cocoa and win32 backends' own tests run against fake bridges, and
+the Wayland backend's (`test/wayland/`) against a mock compositor. None of
+them needs a display, and native pixels are checked by hand on each
+platform. 3D is the other exception: the headless path has no GL, so a 3D
+shot has to be captured from a real server with indirect GLX.
 
 See [AGENTS.md](AGENTS.md) for architecture notes and contributor/agent
 guidance, [docs/](docs/README.md) for API documentation,
@@ -608,9 +618,10 @@ the browser, so `npm run docs:test` fails when a demo stops matching the API.
 ## Known issues
 
 Worth knowing before you hit them. Both are **X11-backend** problems that
-come out of X's own keyboard and font models; neither applies to a Mac app
-on the Cocoa backend, where CoreText resolves families and `NSEvent` reports
-the character that was actually typed.
+come out of X's own keyboard and font models. The first applies to no other
+backend. The second's missing input method is shared by Cocoa, where
+`NSEvent` reports the character that was actually typed, so AltGr-style
+levels do work.
 
 - **`sans-serif` can resolve to a CJK font on macOS**
   ([#86](https://github.com/sidorares/react-x11/issues/86)). Font families
@@ -628,18 +639,12 @@ the character that was actually typed.
   Cocoa the character arrives with the event, so AltGr-style levels type;
   an `NSTextInputClient` IME for CJK is not built there either.
 
-On the other two backends the input method is the platform's: the
-Wayland backend speaks `zwp_text_input_v3` to the compositor's IME, and the
-Windows one answers IMM32, so CJK composes on both
+On Windows and Wayland the input method is the platform's: the Wayland
+backend speaks `zwp_text_input_v3` to the compositor's IME, and the Windows
+one answers IMM32, so CJK composes on both
 ([docs/windows-integrations.md](docs/windows-integrations.md) has Windows'
-limits).
-
-Two more places the backends genuinely differ, so you can plan around them
-rather than discover them: `react-x11/test` drives the **X11** backend only,
-and the accessibility bridges are AT-SPI on Linux and UI Automation on
-Windows — on Cocoa `createRoot()` leaves accessibility off, and an
-`NSAccessibility` bridge is not built yet
-([docs/accessibility.md](docs/accessibility.md)).
+limits). [Where the backends differ](#where-the-backends-differ) has the
+other gaps.
 
 ## Security
 
@@ -652,7 +657,9 @@ you use, and do not treat a react-x11 window as a confidential surface. Your
 does isolate applications from one another, so a Cocoa-backend app does not
 inherit this; what it inherits instead is TCC, where the camera, the
 microphone and the screen are permissions the user grants —
-[docs/permissions.md](docs/permissions.md).)
+[docs/permissions.md](docs/permissions.md). A Wayland compositor isolates
+clients too, which is why the Wayland backend has no global grabs and reads
+the screen only through `screencopy` or the portal.)
 
 `ssh -X` runs your app as an untrusted client and restricts most of the
 above; `ssh -Y` turns the restrictions off. **Prefer `-X` — react-x11 should

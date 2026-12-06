@@ -14,8 +14,10 @@ it — this is not Electron with a different skin. React's job in a renderer is
 to compute what changed; the renderer's job is to turn that into side effects
 on some host. In react-dom those side effects are DOM mutations. Here they
 are **X11 protocol requests** — `CreateWindow`, `MapWindow`,
-`ConfigureWindow`, `RenderCompositeGlyphs` — written to a socket, or **Core
-Animation layers and CoreGraphics drawing** on macOS. `<box>` is not a
+`ConfigureWindow`, `RenderCompositeGlyphs` — written to a socket, **Core
+Animation layers and CoreGraphics drawing** on macOS, **Direct2D drawing on
+DirectComposition surfaces** on Windows, or GLES frames handed to a
+**Wayland** compositor. `<box>` is not a
 `<div>` with different paint; it is a retained layout node the renderer draws
 with, and `<div>` is not an element that exists.
 
@@ -61,35 +63,40 @@ That program runs unchanged on each of react-x11's backends. On Linux — or
 on a display forwarded over ssh, or `Xvfb` in CI — it is a real X11 client.
 On macOS it is a real Mac app: an `NSWindow`, Core Animation compositing, no
 X server anywhere. On Windows it is HWNDs drawn with Direct2D
-([win32](/docs/reference/windows)), and a Linux desktop can opt into a native
-[Wayland](/docs/reference/wayland-backend) client. `createRoot()` picks, and
+([win32](/docs/reference/windows)), and on a Linux desktop it can be a native
+[Wayland](/docs/reference/wayland-backend) client instead. `createRoot()` picks, and
 [`backend`](/docs/reference) pins it. You can also
 [run it right now in this browser](/playground) — the playground boots a
 pure-JavaScript X server on the page and connects to it.
 
 ## Four backends, one tree
 
-The two most complete:
+All four are officially supported:
 
-|                  | **X11**                                                                                                 | **Cocoa**                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| where            | a Linux desktop, `ssh -X`, `Xvfb`, a thin client, macOS via XQuartz                                     | macOS, natively                                                |
-| what goes out    | drawing operations on a socket — the server owns the pixels                                             | property mutations of a retained layer tree                    |
-| the toolkit      | [ntk](https://sidorares.github.io/ntk/) over [node-x11](https://sidorares.github.io/node-x11/), pure JS | `@windowkit/appkit`, a thin prebuilt Objective-C++ bridge      |
-| text             | [fontkit](https://github.com/foliojs/fontkit) shaping, server-side glyph sets                           | CoreText                                                       |
-| what only it has | `<foreign>` embedding, the window-manager example, `react-x11/test`, remote display                     | the system menu bar, native control bezels, native panels, TCC |
+|                  | **X11**                                                                                                 | **Cocoa**                                                      | **win32**                                                       | **Wayland**                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------- |
+| where            | a Linux desktop, `ssh -X`, `Xvfb`, a thin client, macOS via XQuartz                                     | macOS, natively                                                | Windows, natively                                               | mutter, sway, labwc — no Xwayland                                 |
+| chosen           | by default on Linux, and wherever there is no bridge                                                    | by default on macOS                                            | by default on Windows                                           | on request: `REACT_X11_BACKEND=wayland`                           |
+| what goes out    | drawing operations on a socket — the server owns the pixels                                             | property mutations of a retained layer tree                    | Direct2D drawing on a DirectComposition surface per window      | GLES frames handed to the compositor as dma-buf                   |
+| the toolkit      | [ntk](https://sidorares.github.io/ntk/) over [node-x11](https://sidorares.github.io/node-x11/), pure JS | `@windowkit/appkit`, a thin prebuilt Objective-C++ bridge      | `@windowkit/win32`, a prebuilt bridge shaped like the Cocoa one | the wire protocol in JavaScript (`@windowkit/wayland`), `x11-dri` |
+| text             | [fontkit](https://github.com/foliojs/fontkit) shaping, server-side glyph sets                           | CoreText                                                       | DirectWrite                                                     | fontkit shaping, a GPU glyph atlas                                |
+| what only it has | `<foreign>` embedding, the window-manager example, `react-x11/test`, remote display                     | the system menu bar, native control bezels, native panels, TCC | the jump list, the thumbnail toolbar, recent documents          | layer-shell docks, panels and wallpapers                          |
 
 Layout is [yoga-layout](https://www.yogalayout.dev/) (WASM) on all four, and so
 are the reconciler, the styles, the events, the components and the hooks.
 `npm install` never compiles anything: the X11 stack is JavaScript all the
 way down, and the native addons in the tree — the Cocoa and win32 bridges
-and `x11-dri` for direct GL — are optional dependencies that ship prebuilt.
+and `x11-dri` for direct GL and the Wayland socket — are optional
+dependencies that ship prebuilt.
 
 The [macOS backend](/docs/reference/macos) is the design record for the
 second one, and [remote display](/docs/reference/remote) is the case the
-first one is categorically better at. [win32](/docs/reference/windows) is the
-default on Windows and still young; [Wayland](/docs/reference/wayland-backend)
-is opt-in only, since X11 is what a remote display needs.
+first one is categorically better at. Wayland is opt-in rather than
+automatic because X11 is what a remote display needs. Each backend's page
+ends with what it does not do yet:
+[macOS](/docs/reference/macos#not-supported-yet),
+[win32](/docs/reference/windows#not-supported-yet) and
+[Wayland](/docs/reference/wayland-backend#not-supported-yet).
 
 ## On X11, the wire carries drawing, not pixels
 
@@ -158,8 +165,8 @@ have opened windows on your screen.
   `Tooltip`, `Icon`, `PasswordInput`, `Dialog`, `FileDialog`,
   `MenuBar`/`ContextMenu`, `Tabs`, `SplitPane` and a virtualized `Table`.
   Plain React over the primitives — no reconciler support, nothing you could
-  not have written yourself — and on the Cocoa backend they wear AppKit's own
-  bezels by default.
+  not have written yourself — and on the Cocoa and win32 backends they wear
+  the system's own bezels by default.
 - **Flexbox layout** — the same yoga engine React Native lays out with, so
   `flexDirection`, `gap`, `padding` and friends behave the way you expect.
 - **[Inline styles with pseudo-states](/docs/reference/styling)** —
@@ -186,8 +193,8 @@ have opened windows on your screen.
   screen layout, the user's own calendar. Each a ladder that takes the best
   rung the machine has and says so when there is none.
 - **[3D](/docs/reference/gl)** — a `<glarea>` in the layout, over indirect
-  GLX (no GPU bindings, no native module), the direct GPU backend, or CGL on
-  macOS. `@react-x11/components/three` is a three.js scene graph over it.
+  GLX (no GPU bindings, no native module), the direct GPU backend, CGL on
+  macOS, WGL on Windows or GLES on Wayland. `@react-x11/components/three` is a three.js scene graph over it.
 - **[Hot reloading](/docs/getting-started#hot-reloading)** — React Fast Refresh under
   ESM loader hooks. Edit a component while the program runs and it updates
   in place: the connection, the window and component state all survive.
@@ -219,7 +226,8 @@ renderer.
 - **It can be the window manager.** The repo's `examples/wm.jsx` is a real
   reparenting WM whose frames — titlebar, buttons, eight resize handles —
   are react-x11 components, with foreign X windows reparented inside them.
-  X11 only: substructure redirect has no macOS equivalent.
+  X11 only: substructure redirect has no macOS, Windows or Wayland-client
+  equivalent.
 - **Protocol cost is a design concern.** `npm run bench` measures requests,
   bytes, replies, blocking round trips, RENDER composites and the pixel area
   those composites touch, against a checked-in baseline.

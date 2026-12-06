@@ -5,7 +5,7 @@ Guidance for AI agents (and new contributors) working on react-x11.
 ## What this project is
 
 A custom React renderer for desktop applications, with react-like
-ergonomics over **four backends**:
+ergonomics over **four backends**, all four officially supported:
 
 - **X11** — [ntk](https://github.com/sidorares/ntk) /
   [node-x11](https://github.com/sidorares/node-x11), pure JavaScript
@@ -29,9 +29,9 @@ ergonomics over **four backends**:
   a DirectComposition surface per window, Direct2D drawing and DirectWrite
   text. **The default on win32**, falling back to X11 when the bridge is
   absent so a WSLg or Cygwin setup with `DISPLAY` keeps working.
-  `design/windows.md` is the design record. Young: the examples run, with an
-  IMM32 input method, a UI Automation bridge and most desktop services
-  (tray, notifications, file dialogs, taskbar) in place —
+  `design/windows.md` is the design record. The examples run, with an IMM32
+  input method, a UI Automation bridge and most desktop services (tray,
+  notifications, file dialogs, taskbar) in place —
   `docs/windows-integrations.md` is the measured status.
 
 The 2d drawing dialect lives in **`src/backend/context2d.js`** and is shared
