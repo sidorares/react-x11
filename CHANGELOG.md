@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.10.0](https://github.com/sidorares/react-x11/compare/v3.9.0...v3.10.0) (2026-12-06)
+
+
+### Features
+
+* run SVG filter graphs on the GPU through ctx.drawFilterGraph on macOS ([#1108](https://github.com/sidorares/react-x11/issues/1108)) ([6519007](https://github.com/sidorares/react-x11/commit/6519007769571edd548acadf8f85becdbe27b962))
+
 ## [3.9.0](https://github.com/sidorares/react-x11/compare/v3.8.2...v3.9.0) (2026-12-06)
 
 
