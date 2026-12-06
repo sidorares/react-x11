@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.9.0](https://github.com/sidorares/react-x11/compare/v3.8.2...v3.9.0) (2026-12-06)
+
+
+### Features
+
+* **components:** pass onFocus and onBlur through Checkbox and Radio ([#1105](https://github.com/sidorares/react-x11/issues/1105)) ([2b20d63](https://github.com/sidorares/react-x11/commit/2b20d63cf6f48508583eb91f6bd5dc67985c4457))
+
 ## [3.8.2](https://github.com/sidorares/react-x11/compare/v3.8.1...v3.8.2) (2026-12-05)
 
 
