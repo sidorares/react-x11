@@ -235,6 +235,11 @@ an older bridge does: its pixels read back, run through the colour functions
 or the blur in JavaScript, and written into a bitmap of their own. Set it to
 compare the two, or as first aid if a filtered image ever looks wrong.
 
+It turns off the filter graph too: `ctx.filterGraph` is `undefined` and
+`ctx.drawFilterGraph` answers `false`, so a caller that runs SVG filters
+(`<Html>` in @react-x11/components) runs them in JavaScript instead of on the
+GPU.
+
 ## `REACT_X11_NO_TRANSPARENCY=1`
 
 Makes every display answer the way one with no 32-bit visual does:

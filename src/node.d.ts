@@ -26,6 +26,87 @@ import type {
 } from './types/events.js';
 import type { VideoFrames } from './types/video.js';
 import type { LayerSurface } from './types/layersurface.js';
+import type { Surface } from './ntk.js';
+
+/**
+ * A light for `fediffuselighting` / `fespecularlighting`, positions in
+ * region pixels and angles in degrees.
+ */
+export interface FilterLight {
+  kind: 'distant' | 'point' | 'spot';
+  azimuth?: number;
+  elevation?: number;
+  x?: number;
+  y?: number;
+  z?: number;
+  px?: number;
+  py?: number;
+  pz?: number;
+  exponent?: number;
+  cone?: number;
+}
+
+/** One channel's function for `fecomponenttransfer`. */
+export type FilterTransferFunction =
+  | { type: 'identity' }
+  | { type: 'table' | 'discrete'; tableValues: ArrayLike<number> }
+  | { type: 'linear'; slope?: number; intercept?: number }
+  | { type: 'gamma'; amplitude?: number; exponent?: number; offset?: number };
+
+/** A value in a `FilterNode`'s `params`. */
+export type FilterParam =
+  | number
+  | string
+  | boolean
+  | null
+  | ArrayLike<number>
+  | FilterLight
+  | readonly (FilterTransferFunction | null)[];
+
+/**
+ * One SVG filter primitive of a `FilterGraph`, as plain data: its element
+ * name in lower case (`'feturbulence'`, `'fedisplacementmap'`, …), its
+ * inputs (a result's index, `'SourceGraphic'`, `'SourceAlpha'`, or `null`
+ * for the result before it), its subregion `[x, y, w, h]` in region pixels,
+ * the colour space it runs in, and its numbers. Colours are premultiplied
+ * sRGB in 0–1 (`rgba`), lengths are region pixels, and `feturbulence` takes
+ * either the reference code's lattice (`sel`, 514 entries, and `grad`,
+ * 4 x 514 x 2) or a `seed` the bridge makes one from. The full table of
+ * params per primitive is @windowkit/appkit's README, under
+ * `ctxDrawFilterGraph`.
+ */
+export interface FilterNode {
+  kind: string;
+  inputs: readonly (number | 'SourceGraphic' | 'SourceAlpha' | null)[];
+  sub: readonly [number, number, number, number];
+  space: 'srgb' | 'linear';
+  params: Readonly<Record<string, FilterParam>>;
+}
+
+/**
+ * An SVG `<filter>` worked out for one element, as `drawFilterGraph` takes
+ * it: plain numbers and strings, no DOM, so a bridge on another thread or
+ * in another process can take it as it is.
+ */
+export interface FilterGraph {
+  /** The filter region's size, in pixels: the source and the output are this size. */
+  width: number;
+  height: number;
+  /** User units to region pixels — what `feturbulence` and the lights are placed by. */
+  matrix: readonly [number, number, number, number, number, number];
+  /** Region pixels a user unit comes to across and down. Carried for the caller's JavaScript path; the lengths in `params` are already region pixels. */
+  ux?: number;
+  uy?: number;
+  primitives: readonly FilterNode[];
+  /** The intermediate textures' precision: `'half'` (RGBA16F, the default) or `'float'` (RGBA32F). */
+  precision?: 'half' | 'float';
+}
+
+/** What a context's `drawFilterGraph` runs. */
+export interface FilterGraphSupport {
+  /** The primitives it runs, by element name in lower case. */
+  readonly primitives: ReadonlySet<string>;
+}
 
 /** A gradient, as `createLinearGradient` answers with. */
 export interface CanvasGradientLike {
@@ -197,6 +278,33 @@ export interface Context2D {
    * that composites it.
    */
   readonly fadesSurfacesCheaply?: boolean;
+  /**
+   * What `drawFilterGraph` runs: the SVG filter primitives it takes, by
+   * element name in lower case. Absent where it runs none — X11, Wayland,
+   * Windows, and macOS before @windowkit/appkit 0.35.0 or with no Metal
+   * device. The first read on a bridge compiles its shaders (100–200ms);
+   * it is asked once per bridge after that.
+   */
+  readonly filterGraph?: FilterGraphSupport;
+  /**
+   * `graph` run over `source` — the source graphic, premultiplied, the
+   * filter region's size — and what it makes drawn with its top-left
+   * corner at (`dx`, `dy`) under this context's transform, clip,
+   * `globalAlpha`, shadow and composite operation, as `drawImage` draws a
+   * surface. `images` are what `feimage` primitives name by index. True
+   * where it drew; false, having drawn nothing, where it did not — a
+   * primitive or a value it does not take, a source that is not a live
+   * `Surface`, a canvas `filter` set on this context — and the caller runs
+   * the filter itself. All of a graph or none. Absent on X11 and Wayland;
+   * on Windows it is there and answers false, as `filterGraph` is absent.
+   */
+  drawFilterGraph?(
+    source: Surface,
+    graph: FilterGraph,
+    dx: number,
+    dy: number,
+    images?: readonly Surface[],
+  ): boolean;
   measureText(text: string): { width: number; [key: string]: unknown };
   /**
    * Composite an offscreen `Surface` (`react-x11/ntk`) — whole at a point,

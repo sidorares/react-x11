@@ -88,6 +88,11 @@ function toBuffer(data) {
 /** Image -> { native, handle } */
 const imageUploads = new WeakMap();
 
+/** native -> what its `ctxDrawFilterGraph` runs, `{ primitives }` or
+ * undefined: asked once, since the first ask compiles Metal shaders
+ * (`filterGraph`). */
+const graphSupport = new WeakMap();
+
 /** An ntk `Image`: the duck type `isDirectImageSource` and ntk's own
  * `drawImage` accept, plus the pixels this backend reads in place of the
  * picture. A bare `{ width, height, data }` is not one — `ImageData` is
@@ -584,6 +589,15 @@ export class BackendContext2D {
     this._filterVerb =
       'ctxDrawSurfaceFiltered' in native &&
       typeof native.ctxDrawSurfaceFiltered === 'function' &&
+      !(globalThis.process?.env?.REACT_X11_NO_NATIVE_FILTER === '1');
+    // and what runs an SVG filter graph on the GPU and draws what it makes,
+    // @windowkit/appkit 0.35.0's ctxDrawFilterGraph: both halves or
+    // neither, and the same switch, since a graph is a filter too
+    this._graphVerb =
+      'ctxDrawFilterGraph' in native &&
+      typeof native.ctxDrawFilterGraph === 'function' &&
+      'filterGraphPrimitives' in native &&
+      typeof native.filterGraphPrimitives === 'function' &&
       !(globalThis.process?.env?.REACT_X11_NO_NATIVE_FILTER === '1');
     // and a radial gradient's fill, @windowkit/appkit 0.28.0's: where the
     // bridge has none, the flat stand-in it always had, which takes no
@@ -2070,6 +2084,86 @@ export class BackendContext2D {
    */
   get fadesSurfacesCheaply() {
     return typeof this._native.ctxDrawSurfaceFaded === 'function' || undefined;
+  }
+
+  /**
+   * What `drawFilterGraph` runs — `{ primitives }`, the SVG filter
+   * primitives by element name in lower case — or `undefined` where it runs
+   * none: a bridge without the verb (anything before @windowkit/appkit
+   * 0.35.0, and every backend but macOS), and one that answers no
+   * primitives, which is a Mac with no Metal device or shaders that did not
+   * compile. Asked of the bridge once per bridge, not per context: the
+   * first ask compiles the shaders, some 100–200ms, and a context is made
+   * per surface.
+   */
+  get filterGraph() {
+    if (!this._graphVerb) return undefined;
+    const native = this._native;
+    if (!graphSupport.has(native)) {
+      let names = null;
+      try {
+        names = native.filterGraphPrimitives();
+      } catch {
+        names = null;
+      }
+      const primitives =
+        names != null && typeof names[Symbol.iterator] === 'function'
+          ? new Set(Array.from(names, (name) => String(name).toLowerCase()))
+          : new Set();
+      graphSupport.set(
+        native,
+        primitives.size > 0 ? Object.freeze({ primitives }) : undefined,
+      );
+    }
+    return graphSupport.get(native);
+  }
+
+  /**
+   * An SVG filter graph run over `source` — a `Surface` holding the source
+   * graphic, premultiplied, at least the region's size — and what it makes
+   * drawn with its top-left corner at (`dx`, `dy`), a `graph.width` x
+   * `graph.height` rect under this context's transform, clip, globalAlpha,
+   * shadow and composite operation, as `drawImage` draws a surface. True
+   * where it drew. False, having drawn nothing, wherever it did not: no
+   * verb on this bridge, a source or an image that is not a live surface of
+   * this bridge, a canvas `filter` set on this context (the verb would draw
+   * without it), or the bridge's own no — a primitive or a value it does
+   * not take, a region past its size limit — so the caller runs the filter
+   * itself. All of a graph or none of it.
+   *
+   * Nothing is batched here to flush first: every verb above has already
+   * reached the bridge by the time it returns, so the graph lands in order.
+   */
+  drawFilterGraph(source, graph, dx, dy, images) {
+    if (!this.filterGraph) return false;
+    if (this._state.filterInk) return false;
+    const src = this._graphSource(source);
+    if (src == null) return false;
+    let handles;
+    if (images != null) {
+      handles = [];
+      for (const image of images) {
+        const handle = this._graphSource(image);
+        if (handle == null) return false;
+        handles.push(handle);
+      }
+    }
+    const args = [this._s(), src, graph, dx, dy];
+    if (handles) args.push(handles);
+    const drawn = this._native.ctxDrawFilterGraph(...args) === true;
+    if (drawn) this._dirty();
+    return drawn;
+  }
+
+  /**
+   * A surface's handle for `drawFilterGraph`, or null: only a surface —
+   * not an ntk Image, which `drawImage` uploads — and only a live one,
+   * since the bridge throws for a handle that is not a surface it made.
+   */
+  _graphSource(image) {
+    if (image == null || typeof image !== 'object') return null;
+    if (!('_surfaceHandle' in image || image._surface)) return null;
+    return image._surfaceHandle ?? image._surface?._surfaceHandle ?? null;
   }
 
   /**

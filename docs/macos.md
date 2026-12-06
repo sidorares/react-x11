@@ -387,6 +387,24 @@ here, in device pixels. Unlike ntk:
   `saturate()`, `hue-rotate()`, `invert()`, `brightness()`, `contrast()`),
   `opacity()`, and `blur()` on drawn images only; `drop-shadow()` and `url()`
   do not stick. Read `filter` back to know.
+- **`filterGraph`/`drawFilterGraph`** run an SVG `<filter>` on the GPU (Metal
+  compute, all seventeen `fe*` primitives) and draw what it makes, with
+  nothing read back: `ctx.drawFilterGraph(source, graph, dx, dy, images?)`
+  takes a `Surface` holding the source graphic and a `FilterGraph` (types in
+  `react-x11/node`), draws a `graph.width` × `graph.height` rect at (`dx`,
+  `dy`) under the context's transform, clip, `globalAlpha`, shadow and
+  composite operation, and answers whether it drew. It is all of a graph or
+  none: a primitive or value the bridge does not take, a source that is not a
+  live `Surface`, or a canvas `filter` set on the context answers `false` and
+  draws nothing, so the caller runs the filter itself. `ctx.filterGraph` is
+  `{ primitives }`, the set of element names in lower case, or `undefined`
+  where none runs (before @windowkit/appkit 0.35.0, or no Metal device); the
+  first read compiles the shaders, some 100–200 ms, once per process. It works
+  the same on the app's worker, on the main thread with
+  `REACT_X11_THREADED=0`, and in a `<Frame>` pane's process, which draws with
+  the same bridge and needs no AppKit for it. The graph's shape, primitive by
+  primitive, is @windowkit/appkit's README under `ctxDrawFilterGraph`. Not on
+  X11, Wayland or Windows: `filterGraph` is absent there.
 - **`clip(rule)`** honours `'evenodd'`; **`roundRect`** takes canvas's radii,
   `{ x, y }` corners included; **`createPattern`** is not supported.
 

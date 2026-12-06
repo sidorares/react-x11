@@ -16,7 +16,13 @@ import {
 } from 'react-x11/keysyms';
 import { Surface, decodeImageBytes } from 'react-x11/ntk';
 import type { DecodedImage } from 'react-x11/ntk';
-import type { Context2D, GlAreaNode } from 'react-x11/node';
+import type {
+  Context2D,
+  FilterGraph,
+  FilterGraphSupport,
+  FilterNode,
+  GlAreaNode,
+} from 'react-x11/node';
 import { onReload, performReactRefresh } from 'react-x11/refresh';
 import {
   registerRefresh,
@@ -1537,6 +1543,66 @@ async function main() {
   );
   void cheap;
   void projected;
+  // an SVG filter graph run by the context, where it runs one
+  const runs: ReadonlySet<string> | undefined = sctx.filterGraph?.primitives;
+  const graph: FilterGraph = {
+    width: 64,
+    height: 32,
+    matrix: [1, 0, 0, 1, 0, 0],
+    primitives: [
+      {
+        kind: 'feturbulence',
+        inputs: [],
+        sub: [0, 0, 64, 32],
+        space: 'linear',
+        params: { bx: 0.05, by: 0.05, octaves: 2, fractal: true, seed: 7 },
+      },
+      {
+        kind: 'fedisplacementmap',
+        inputs: ['SourceGraphic', 0],
+        sub: [0, 0, 64, 32],
+        space: 'linear',
+        params: { scale: 3.2, xc: 'R', yc: 'G' },
+      },
+      {
+        kind: 'fecomponenttransfer',
+        inputs: [null],
+        sub: [0, 0, 64, 32],
+        space: 'srgb',
+        params: {
+          funcs: [null, { type: 'linear', slope: 2 }, null, null],
+        },
+      },
+      {
+        kind: 'fespecularlighting',
+        inputs: [2],
+        sub: [0, 0, 64, 32],
+        space: 'linear',
+        params: {
+          rgba: [1, 1, 1, 1],
+          light: { kind: 'point', x: 10, y: 10, z: 40 },
+        },
+      },
+    ],
+    precision: 'float',
+  };
+  const node: FilterNode = graph.primitives[0];
+  const support: FilterGraphSupport | undefined = sctx.filterGraph;
+  const ran: boolean | undefined = sctx.drawFilterGraph?.(
+    surface,
+    graph,
+    0,
+    0,
+    [surface],
+  );
+  // @ts-expect-error — the source is a Surface, not a context
+  sctx.drawFilterGraph?.(sctx, graph, 0, 0);
+  // @ts-expect-error — a colour space is srgb or linear
+  const badSpace: FilterNode = { ...node, space: 'p3' };
+  void runs;
+  void support;
+  void ran;
+  void badSpace;
   surface.render((c: Context2D) => void c).clear();
   const survived: boolean = surface.copyWithin(
     { x: 0, y: 0, width: surface.width, height: surface.height },
