@@ -557,6 +557,22 @@ function nearestFace(faces, weight, italic) {
 /** The size a face is probed at when the question has no size in it. */
 const PROBE_SIZE = 14;
 
+/** How many loaded faces have had a face made (`_registeredFace`). */
+let registeredFaces = 0;
+
+/** A character set with the one before it: a mark, a joiner, a variation
+ *  selector. */
+const MARK = /^\p{M}$/u;
+function clings(char) {
+  const cp = char.codePointAt(0);
+  return (
+    cp === 0x200c ||
+    cp === 0x200d ||
+    (cp >= 0xfe00 && cp <= 0xfe0f) ||
+    MARK.test(char)
+  );
+}
+
 /**
  * A face — what `match()` and `fallbackFor()` answer — in the shape of
  * ntk's `Font` as far as a renderer that positions glyphs itself reads it
@@ -779,6 +795,10 @@ export class CocoaFontManager {
     this._varied = new WeakMap();
     this._faces = new Map(); // family|weight|italic -> face wrapper
     this._registered = new Map(); // lowercase family -> [{cg, weight, italic}]
+    // a list's loaded families after its matched one (`_borrowers`), and a
+    // loaded face's CTFont at each size it lends at (`_registeredHandle`)
+    this._lenders = new Map();
+    this._cgSized = new Map();
     this._byKey = new Map(); // ntk Font key -> { cg } | { ps }
     this._sized = new Map(); // face key|size|variations -> CTFont handle
     this._layouts = new Map(); // layout signature -> CocoaTextLayout (LRU)
@@ -804,6 +824,8 @@ export class CocoaFontManager {
     this._scale = next;
     this._scaleArgs = next === 1 ? [] : [next];
     this._fonts.clear();
+    this._lenders.clear();
+    this._cgSized.clear();
     this._faces.clear();
     this._sized.clear();
     this._layouts.clear();
@@ -906,6 +928,7 @@ export class CocoaFontManager {
             this._registered.set(family, faces);
           }
           this._fonts.clear();
+          this._lenders.clear();
           this._faces.clear();
           this._sized.clear();
           this._forgetCovers();
@@ -1173,6 +1196,8 @@ export class CocoaFontManager {
         this._font(family, w, italic, size),
       );
       face._family = family;
+      face._weight = w;
+      face._italic = italic;
       this._faces.set(key, face);
     }
     return face;
@@ -1203,19 +1228,24 @@ export class CocoaFontManager {
    *  every list let a face one document loaded draw the next one's
    *  characters, and the application's own. */
   _fallbackFrom(base, codepoint, family = null) {
+    if (base.glyphIdFor(codepoint) !== null) return base;
     let found = null;
     const named = family === null ? [] : familyList(family);
     for (const name of named) {
       const faces = this._registered.get(String(name).toLowerCase());
       if (!faces) continue;
-      for (const reg of faces) {
-        const face = this._registeredFace(reg);
-        if (face.glyphIdFor(codepoint) !== null) {
-          found = face;
-          break;
-        }
+      // the family's face nearest the base's weight and slant, of those
+      // with the glyph: a family's faces are often one file a weight, and
+      // the first loaded is no answer for a bold
+      const having = faces.filter(
+        (reg) => this._registeredFace(reg).glyphIdFor(codepoint) !== null,
+      );
+      if (having.length) {
+        found = this._registeredFace(
+          nearestFace(having, base._weight ?? 400, base._italic ?? false),
+        );
+        break;
       }
-      if (found) break;
     }
     if (!found) {
       let text = null;
@@ -1231,14 +1261,18 @@ export class CocoaFontManager {
         // the text: no substitution needed
         if (handle === probe) found = base;
         else if (handle) found = this._faceOfHandle(handle, PROBE_SIZE);
+        // CoreText's own answer, under another handle to the same face,
+        // groups with the base's runs; a loaded face is told apart by its
+        // file, whatever PostScript name its file gives (a web font
+        // service's split faces all call themselves "Font")
+        if (
+          found &&
+          found !== base &&
+          found.postscriptName === base.postscriptName
+        ) {
+          found = base;
+        }
       }
-    }
-    if (
-      found &&
-      found !== base &&
-      found.postscriptName === base.postscriptName
-    ) {
-      found = base;
     }
     return found;
   }
@@ -1249,7 +1283,10 @@ export class CocoaFontManager {
       reg.face = new CocoaFace(this, 'registered', (size) =>
         this._native.cgFontWithSize(reg.cg, size, ...this._scaleArgs),
       );
-      reg.face.key = `registered:${reg.face.postscriptName}`;
+      // the PostScript name and the face's own number: a web font service
+      // gives every face it serves one name, and one key for two faces
+      // would draw one in the other's place
+      reg.face.key = `registered:${reg.face.postscriptName}#${(registeredFaces += 1)}`;
     }
     return reg.face;
   }
@@ -1348,6 +1385,7 @@ export class CocoaFontManager {
     }
     // matches resolved before this face existed are stale now
     this._fonts.clear();
+    this._lenders.clear();
     this._faces.clear();
     this._sized.clear();
     this._layouts.clear();
@@ -1357,6 +1395,107 @@ export class CocoaFontManager {
     // opened as the handle, which is the one whose metrics apps can read;
     // the registry above is what rendering resolves against.
     return null;
+  }
+
+  /**
+   * The loaded families a list may borrow characters from: those after the
+   * one its face was matched in (`_font`), each with its loaded faces. Empty
+   * for a list that names no loaded family past its first that resolves.
+   */
+  _borrowers(family, weight, italic, size) {
+    const key = `${family}|${weight}|${italic}`;
+    let known = this._lenders.get(key);
+    if (known === undefined) {
+      known = [];
+      const names = familyList(family);
+      const registered = names.map((name) =>
+        this._registered.get(name.toLowerCase()),
+      );
+      const last = registered.findLastIndex((faces) => faces?.length);
+      if (last > 0) {
+        const scaleOpt = this._scale === 1 ? null : { scale: this._scale };
+        let first = 0;
+        for (; first < last; first += 1) {
+          if (registered[first]?.length) break;
+          if (this._systemFamily(names[first], size, weight, italic, scaleOpt))
+            break;
+        }
+        for (let i = first + 1; i <= last; i += 1) {
+          if (registered[i]?.length) known.push(registered[i]);
+        }
+      }
+      this._lenders.set(key, known);
+    }
+    return known;
+  }
+
+  /**
+   * A span's text cut where a character the matched face lacks is in a
+   * loaded family after it (`_borrowers`): pieces of `{ text, cg }`, `cg`
+   * null for the matched face's own, or null where no piece is borrowed.
+   * A mark, a joiner or a variation selector stays with the character
+   * before it, which CoreText shapes it with.
+   */
+  _borrowedPieces(text, family, weight, italic, size) {
+    const lenders = this._borrowers(family, weight, italic, size);
+    if (!lenders.length) return null;
+    const own = this._font(family, weight, italic, PROBE_SIZE);
+    const pieces = [];
+    let borrowed = false;
+    let current = undefined;
+    let from = 0;
+    let at = 0;
+    for (const char of text) {
+      const cp = char.codePointAt(0);
+      let cg = current;
+      if (current === undefined || !clings(char)) {
+        cg = null;
+        if (cp > 0x20 && this._native.fontGlyphForCodepoint(own, cp) === null) {
+          cg = this._lenderFor(lenders, cp, weight, italic);
+        }
+      }
+      if (cg !== current) {
+        if (at > from) pieces.push({ text: text.slice(from, at), cg: current });
+        from = at;
+        current = cg;
+        if (cg !== null) borrowed = true;
+      }
+      at += char.length;
+    }
+    if (!borrowed) return null;
+    pieces.push({ text: text.slice(from), cg: current });
+    return pieces;
+  }
+
+  /** The CGFont of the first lending family with a glyph for `cp`, at its
+   *  face nearest the weight and slant; null where none has one. */
+  _lenderFor(lenders, cp, weight, italic) {
+    for (const faces of lenders) {
+      const having = faces.filter((reg) => {
+        reg.glyphs ??= new Map();
+        let has = reg.glyphs.get(cp);
+        if (has === undefined) {
+          const handle = this._registeredHandle(reg.cg, PROBE_SIZE);
+          has = this._native.fontGlyphForCodepoint(handle, cp) !== null;
+          reg.glyphs.set(cp, has);
+        }
+        return has;
+      });
+      if (having.length) return nearestFace(having, weight, italic).cg;
+    }
+    return null;
+  }
+
+  /** A CTFont for a loaded face's CGFont at a size, made once. */
+  _registeredHandle(cg, size) {
+    let sized = this._cgSized.get(cg);
+    if (!sized) this._cgSized.set(cg, (sized = new Map()));
+    let handle = sized.get(size);
+    if (!handle) {
+      handle = this._native.cgFontWithSize(cg, size, ...this._scaleArgs);
+      sized.set(size, handle);
+    }
+    return handle;
   }
 
   layout(spans, base, options = {}) {
@@ -1445,12 +1584,47 @@ export class CocoaFontManager {
       );
       const color = span.color ?? base.color;
       if (color == null) contextInk = true;
-      nativeSpans.push({
-        text: t,
-        font: handle,
+      const attrs = {
         ...(color == null ? {} : { color: parseColor(color) }),
         ...(spacing ? { letterSpacing: spacing } : {}),
-      });
+      };
+      // The characters the matched face lacks are set in the next family
+      // of the list the app loaded that has them, at the face of that
+      // family nearest the weight asked for: CoreText's own substitution
+      // knows none of the app's faces, and a page that splits a font's
+      // glyphs across two families ('Gotham SSm A, Gotham SSm B') set half
+      // its letters in the system font. A span with a face of its own is
+      // set in that face.
+      const pieces =
+        face == null
+          ? this._borrowedPieces(
+              t,
+              span.family ?? base.family,
+              numericWeight(span.weight ?? base.weight),
+              isItalic(span.style ?? base.style),
+              size,
+            )
+          : null;
+      if (!pieces) {
+        nativeSpans.push({ text: t, font: handle, ...attrs });
+        continue;
+      }
+      for (const piece of pieces) {
+        nativeSpans.push({
+          text: piece.text,
+          font:
+            piece.cg === null
+              ? handle
+              : this._withFeatures(
+                  this._withVariations(
+                    this._registeredHandle(piece.cg, size),
+                    variations,
+                  ),
+                  spacedFeatures(span.features ?? base.features, spacing),
+                ),
+          ...attrs,
+        });
+      }
     }
     // A width offer of zero is a question, not a degenerate layout: yoga
     // asks it to find the node's min-content floor (`minWidth: 'auto'`,
