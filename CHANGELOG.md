@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.11.1](https://github.com/sidorares/react-x11/compare/v3.11.0...v3.11.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **cocoa:** a character the first loaded family lacks is set in the next one the list names, at its face nearest the weight ([#1115](https://github.com/sidorares/react-x11/issues/1115)) ([d0233b6](https://github.com/sidorares/react-x11/commit/d0233b6b5c000434db68cf71bcf7527cd4542c51))
+
 ## [3.11.0](https://github.com/sidorares/react-x11/compare/v3.10.0...v3.11.0) (2026-12-07)
 
 
