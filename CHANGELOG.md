@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.11.0](https://github.com/sidorares/react-x11/compare/v3.10.0...v3.11.0) (2026-12-07)
+
+
+### Features
+
+* videoCodecs(app) — H.264 and HEVC coded a frame at a time by the platform ([#1113](https://github.com/sidorares/react-x11/issues/1113)) ([97e8ceb](https://github.com/sidorares/react-x11/commit/97e8ceb20ad9515734b6d8c64ff00b1203fc901b))
+
 ## [3.10.0](https://github.com/sidorares/react-x11/compare/v3.9.0...v3.10.0) (2026-12-06)
 
 
