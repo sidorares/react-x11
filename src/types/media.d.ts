@@ -415,3 +415,104 @@ export declare function useDisplayMedia(
   request?: DisplayMediaRequest,
   options?: { start?: boolean },
 ): MediaRequestState;
+
+// --- video coded a frame at a time (src/media/videocodecs.js) ---------------
+
+/** A codec `videoCodecs` codes: H.264 or HEVC. */
+export type VideoCodecName = 'h264' | 'hevc';
+
+/** One codec in one direction: its profiles, and whether hardware runs it. */
+export interface VideoCodecCapability {
+  codec: VideoCodecName;
+  /** H.264's `'constrained-baseline'`, `'baseline'`, `'main'`, `'high'`;
+   *  HEVC's `'main'`. */
+  profiles: string[];
+  hardware: boolean;
+}
+
+export interface VideoEncoderConfig {
+  codec: VideoCodecName;
+  /** `'constrained-baseline'` by default for H.264, `'main'` for HEVC. */
+  profile?: string;
+  width: number;
+  height: number;
+  frameRate?: number;
+  /** Bits a second, on average. */
+  bitRate?: number;
+  /** Bits a second, at most over any second. */
+  maxBitRate?: number;
+  /** Frames between key frames when none is asked for; 3600 by default. */
+  keyFrameInterval?: number;
+  /** H.264 slices held under this many bytes, for RTP's packetization mode
+   *  0, where the encoder honours it. */
+  maxSliceBytes?: number;
+  /** Low-latency rate control and no frame held back; true by default. */
+  realTime?: boolean;
+  hardware?: 'prefer' | 'require' | 'deny';
+}
+
+/** A picture: I420, plane by plane. */
+export interface VideoCodecFrame {
+  format: 'I420' | 'NV12';
+  width: number;
+  height: number;
+  planes: Uint8Array[];
+  strides: number[];
+}
+
+/** A coded frame: Annex-B, with the parameter sets in front of a key frame. */
+export interface EncodedVideoFrame {
+  data: Uint8Array;
+  key: boolean;
+  /** The number the frame was handed in with. */
+  time: number;
+}
+
+export interface VideoCodecEncoder {
+  readonly config: VideoEncoderConfig;
+  /** One frame at the encoder's size, copied before this returns: its
+   *  bytes, or null where the encoder let it go. `key` asks for a key
+   *  frame. */
+  encode(
+    frame: VideoCodecFrame,
+    time: number,
+    options?: { key?: boolean },
+  ): Promise<EncodedVideoFrame | null>;
+  configure(rates: {
+    bitRate?: number;
+    maxBitRate?: number;
+    frameRate?: number;
+  }): void;
+  /** Frames still on their way reject with an `AbortError`. */
+  close(): void;
+}
+
+export interface VideoCodecDecoder {
+  readonly config: { codec: VideoCodecName };
+  /** One access unit, Annex-B: its picture, or null where the decoder let
+   *  it go. A rejection is a receiver's cue to ask for a key frame. */
+  decode(
+    data: Uint8Array,
+    time: number,
+  ): Promise<(VideoCodecFrame & { format: 'I420'; time: number }) | null>;
+  close(): void;
+}
+
+/** An app's video codecs. */
+export interface VideoCodecs {
+  /** `'VideoToolbox'`, or a test's `'fake'`. */
+  readonly name: string;
+  /** What can be encoded and decoded, answered at once. */
+  capabilities(): {
+    encode: VideoCodecCapability[];
+    decode: VideoCodecCapability[];
+  };
+  /** Throws a TypeError for a codec it has not. */
+  encoder(config: VideoEncoderConfig): VideoCodecEncoder;
+  decoder(config: { codec: VideoCodecName }): VideoCodecDecoder;
+}
+
+/** H.264 and HEVC coded a frame at a time by the platform — VideoToolbox on
+ *  macOS — or null where the app has no such codecs (X11, Wayland, the
+ *  mock, an older bridge). `app` defaults to the one there is. */
+export declare function videoCodecs(app?: unknown): VideoCodecs | null;

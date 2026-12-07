@@ -683,6 +683,35 @@ export function fakeMediaPlayers(app: NtkApp): {
   readonly last: FakeMediaPlayer | null;
 };
 
+/**
+ * Fake video codecs on `app`, so `videoCodecs(app)` answers them: H.264 and
+ * HEVC both ways by default. Their bytes are Annex-B shaped like the codec's
+ * (parameter sets before a key frame, a slice of the right type), so a
+ * packetizer takes them; only the fake's decoder decodes them, to grey
+ * pictures of the size the encoder was made at.
+ */
+export function fakeVideoCodecs(
+  app: NtkApp,
+  options?: {
+    encode?: import('../types/media.js').VideoCodecName[];
+    decode?: import('../types/media.js').VideoCodecName[];
+  },
+): import('../types/media.js').VideoCodecs & {
+  /** Every encoder made, with each frame it was handed (`calls`). */
+  readonly encoders: ReadonlyArray<
+    import('../types/media.js').VideoCodecEncoder & {
+      readonly calls: ReadonlyArray<{ time: number; key: boolean }>;
+    }
+  >;
+  readonly decoders: ReadonlyArray<
+    import('../types/media.js').VideoCodecDecoder & {
+      readonly calls: readonly number[];
+    }
+  >;
+  /** The next encoded frame is let go: its promise resolves to null. */
+  dropNext: boolean;
+};
+
 /** A source `fakeMediaDevices` opened: what a test reads of it, and what it
  * makes it do. */
 export interface FakeMediaSource {

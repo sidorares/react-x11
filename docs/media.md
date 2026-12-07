@@ -435,6 +435,59 @@ overlay. It is set before the window is first shown. On macOS 15 an excluded
 window captures as fully clear pixels. Only macOS has this
 (`features.excludeWindows`); X11 has nothing like it.
 
+## Video coded a frame at a time
+
+`videoCodecs(app)` encodes and decodes H.264 and HEVC one frame at a time, with
+the platform's codec. This is for real-time video, such as a WebRTC sender and
+receiver or a recorder, where a player would play a whole file.
+
+It answers `null` where the app has no codecs: X11, Wayland, the mock, and a Mac
+whose `@windowkit/appkit` has no VideoToolbox verbs.
+
+```js
+import { videoCodecs } from 'react-x11';
+
+const codecs = videoCodecs(app);
+codecs.capabilities();
+// { encode: [{ codec: 'h264', profiles: [...], hardware: true }, ...], decode: [...] }
+
+const enc = codecs.encoder({
+  codec: 'h264',
+  profile: 'constrained-baseline',
+  width: 640,
+  height: 480,
+  frameRate: 30,
+  bitRate: 1_500_000,
+});
+const { data, key, time } = await enc.encode(i420Frame, t, { key: false });
+
+const dec = codecs.decoder({ codec: 'h264' });
+const picture = await dec.decode(data, time); // { format: 'I420', width, height, planes, strides, time }
+```
+
+- **The bytes are Annex-B.** Each key frame starts with its parameter sets
+  (SPS and PPS, or VPS, SPS and PPS), which is what an RTP packetizer and an
+  encoded transform take. A decoder takes one access unit at a time, and makes
+  itself again when the parameter sets change, as a new size does.
+- **Each frame gets exactly one answer, in order.** The answer is the coded
+  frame or the picture, or `null` for a frame the codec dropped. A decode that
+  rejects is the receiver's cue to ask its sender for a key frame.
+  `close()` rejects the frames still on their way with an `AbortError`.
+- **`capabilities()` answers at once**, so a caller can say what it offers
+  before it opens anything.
+- **`configure({ bitRate, maxBitRate, frameRate })`** changes an encoder's rates
+  without making a new one, which would cost a key frame.
+
+| Backend      | Rung                                                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| macOS        | VideoToolbox, through `@windowkit/appkit`'s per-frame verbs. Works in a `<Frame>` pane too, since VideoToolbox needs no AppKit |
+| Windows      | not yet: Media Foundation through `@windowkit/win32`                                                                           |
+| X11, Wayland | none. A codec there is the application's to bring                                                                              |
+
+In a test, `fakeVideoCodecs(app)` from `react-x11/test` gives an app codecs
+whose bytes look like H.264's or HEVC's to a packetizer. Only the fake's own
+decoder reads them, and it turns them into grey pictures of the right size.
+
 ## Testing
 
 `fakeMediaDevices(app)` from `react-x11/test` gives an app what a browser's

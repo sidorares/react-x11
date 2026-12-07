@@ -45,6 +45,7 @@ import { releaseImageUpload } from '../backend/context2d.js';
 import { PanePlayer, canShowPanePlayers } from './paneplayer.js';
 import { CocoaPlayer, canPlay } from './player.js';
 import { canCapture, CocoaMediaCapture } from './capture.js';
+import { canCodeVideo, CocoaVideoCodecs } from './videocodecs.js';
 import { PaneMediaCapture, paneCaptureOffer } from './panecapture.js';
 import { CocoaSurface } from './surface.js';
 import { CocoaSymbols } from './symbols.js';
@@ -284,6 +285,11 @@ export class CocoaApp {
     if (canCapture(native) && !pane) {
       this.mediaCapture = new CocoaMediaCapture(this);
     }
+    // H.264 and HEVC coded a frame at a time (src/cocoa/videocodecs.js),
+    // where the bridge has VideoToolbox's verbs: the rung
+    // src/media/videocodecs.js asks. In a `<Frame>` pane too, unlike capture
+    // and players: VideoToolbox needs no AppKit, so a pane codes its own.
+    if (canCodeVideo(native)) this.videoCodecs = new CocoaVideoCodecs(native);
 
     // 'surface' (the measured default) or 'layers' — the retained CALayer
     // presenter, opt-in while design/macos.md's measure-first gate is open.
