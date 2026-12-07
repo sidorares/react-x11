@@ -98,6 +98,8 @@ export {
   watchDevices,
 } from './media/capture.js';
 export { MediaStream, MediaStreamTrack } from './media/stream.js';
+// Video coded a frame at a time by the platform (src/media/videocodecs.js).
+export { videoCodecs } from './media/videocodecs.js';
 export { OverconstrainedError } from './media/errors.js';
 export {
   AudioFrames,

@@ -62,6 +62,7 @@ export {
   spinWheel,
 } from './mock-app.js';
 export { fakeMediaDevices, fakeMediaPlayers } from './media.js';
+export { fakeVideoCodecs } from './videocodecs.js';
 export * from '../keysyms.js';
 
 /**
