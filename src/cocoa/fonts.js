@@ -3,7 +3,7 @@
 // surface (design/macos.md §"Text: the engine contract"):
 //
 //   fonts.layout(spans, base, { maxWidth, align, lineHeight, maxLines,
-//                               overflow, direction })
+//                               overflow, direction, overflowWrap })
 //     -> { width, height, lines, draw(ctx, x, y),
 //          indexAt(x, y), caretPosition(cp), coverage({ pad }) }
 //   fonts.match(family, { weight, style }) -> face
@@ -1533,6 +1533,7 @@ export class CocoaFontManager {
         options.lineHeight,
         options.maxLines,
         options.overflow,
+        options.overflowWrap === 'normal',
       ]);
     const hit = this._layouts.get(signature);
     if (hit) {
@@ -1541,8 +1542,15 @@ export class CocoaFontManager {
       this._layouts.set(signature, hit);
       return hit._forSources(spans.filter((span) => String(span.text ?? '')));
     }
-    const { maxWidth, align, lineHeight, maxLines, overflow, direction } =
-      options;
+    const {
+      maxWidth,
+      align,
+      lineHeight,
+      maxLines,
+      overflow,
+      direction,
+      overflowWrap,
+    } = options;
     const nativeSpans = [];
     // the caller's spans with text, which the runs hang off (`_hangRuns`)
     const sources = [];
@@ -1666,6 +1674,13 @@ export class CocoaFontManager {
       maxLines: probe || !Number.isFinite(maxLines) ? undefined : maxLines,
       ellipsis: !probe && overflow === 'ellipsis',
       rtl: direction === 'rtl',
+      // ntk's option: 'normal' cuts no word wider than the line, which runs
+      // on past its end whole, as CSS's `overflow-wrap: normal`; anything
+      // else is ntk's default, 'break-word', a cut between two clusters.
+      // CoreText cut every such word, so "target1" in a narrow box broke
+      // after "targ" on macOS and overflowed whole on X11 (appkit#153).
+      // A bridge before 0.37 ignores the key, and cuts.
+      ...(overflowWrap === 'normal' ? { overflowWrap } : null),
       // the geometry as two arrays rather than an object a line and a run:
       // a tenth of the calls across the bridge (`unpackLines`)
       ...(this._keeps ? { keep: typesetter === null, packed: true } : null),
