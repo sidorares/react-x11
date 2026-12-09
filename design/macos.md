@@ -1568,6 +1568,61 @@ paint nothing measurable (20,000 rounded-rect fill+strokes: 601ms before,
 and the record is what puts the whole path back if a `fill`, a `clip` or
 more path building follows a stroke that consumed it. `test/cocoa-stroke-chunking.test.js`.
 
+### Draw lists
+
+`ctx.drawList(list)` (src/drawlist.js, docs/elements.md §"Draw lists") hands
+a run of canvas commands to @windowkit/appkit's `ctxDrawList` in one call:
+the format is the bridge's, an opcode then its operands in a Float64Array.
+It exists for the shape that cannot be merged into fewer paths — a chart's
+scatter of thousands of overlapping translucent circles, a fill and a stroke
+each — where every `arc`, `fill`, colour and line width was a crossing.
+
+Three decisions, each easy to undo:
+
+- **The JS state follows the list.** The context keeps its own copy of the
+  state (`_state`, the save stack, the path record), and drawing per call
+  after a list reads it: `_applyFill` sends the mirror's colour, `_blit`
+  trusts the mirror's clip, `_chunkableStroke` the mirror's alpha. So after
+  the bridge runs a list, `_followList` walks it once and applies what it
+  set — the transform, colours (as `rgba()` strings, formatted only where a
+  SAVE snapshots them or the list ends), line style, alpha, blend, and any
+  CLIP as `NON_RECT`. A list's SAVE is pushed on the context's stack, so a
+  `restore()` afterwards undoes it on both sides.
+- **A list that per-call drawing would draw differently goes per call.**
+  `nativeDrawable` checks it first: every opcode known and complete, no
+  RESTORE below what the list saved (the bridge restores unguarded, and one
+  too many pops the surface's own state), values canvas would have ignored
+  (`lineWidth` 0, an alpha outside 0..1), and no stroke the per-call path
+  would split into chunks (the quadratic stroke above). And the context
+  sends none while a `filter` or a shadow is in force, or the fill or stroke
+  style going in is a gradient — the list has no words for those, and the
+  bridge would draw them as CoreGraphics' own shadow or a stale colour.
+- **SET_TRANSFORM is relative to the surface's base CTM**, the frame the
+  context's identity `ctm` is: the bridge computes the delta from the CTM
+  `createSurface` leaves, the way the context's `setTransform` concatenates
+  one from its own record. `test/drawlist.test.js` holds it on a 2x surface.
+
+Measured on an M5 Pro, `npm run bench:drawlist` (Chart.js's `drawPoint` for
+a circle: `lineWidth`, `fillStyle`, `strokeStyle`, `beginPath`, `arc`,
+`closePath`, `fill`, `stroke`; 1024x768 at 2x; 20 interleaved rounds of 5
+frames, the order rotating; ms per frame, encoding included in `list`):
+
+|            circles | calls min / p50 | list min / p50 |
+| -----------------: | --------------: | -------------: |
+|              1,000 |     4.37 / 4.47 |    4.07 / 4.28 |
+|              4,000 |   18.04 / 19.15 |  16.88 / 17.77 |
+|             10,000 |   46.24 / 55.31 |  42.81 / 53.29 |
+| 4,000, `--clipped` |     3.70 / 3.86 |    3.09 / 3.15 |
+
+CoreGraphics is almost all of it: the one `ctxDrawList` call is ~4 µs a
+circle, and what the list saves is ~0.3 µs a circle — the per-call route
+spends ~1.35 ms on 4,000 circles outside CoreGraphics and the list 0.64,
+of which encoding is 0.6. `--clipped` draws under an empty clip so the
+rasterizer does nothing and the difference stands out. Decoding a list back
+into the methods (`decode`, what a context without the verb does) costs
+10–15% more than calling them, which is why `batchesDrawLists` is the
+question a caller asks before encoding.
+
 ### Compositing a surface at a translate
 
 An element that owns a surface presents it every frame: the terminal's

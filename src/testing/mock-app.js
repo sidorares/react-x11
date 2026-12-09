@@ -205,6 +205,11 @@ export function createMockApp() {
         translate(x, y) {
           ops.push(['translate', x, y]);
         },
+        // a draw list's turned ellipse is drawn under a rotation
+        // (src/drawlist.js), so a list that has one draws here too
+        rotate(angle) {
+          ops.push(['rotate', angle]);
+        },
         setLineDash(segments) {
           ops.push(['setLineDash', segments]);
         },

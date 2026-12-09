@@ -90,6 +90,7 @@
     "docs:test": "npm --prefix website test",
     "bench:presenters": "node --import tsx scripts/bench/presenters.js",
     "bench:touched": "node scripts/bench/touched.js",
+    "bench:drawlist": "node scripts/bench/drawlist.js",
     "bench:grid": "node --import tsx scripts/bench/grid/bench.mjs"
   },
   "repository": {
@@ -118,7 +119,7 @@
   },
   "optionalDependencies": {
     "@jsquash/avif": "^2.1.1",
-    "@windowkit/appkit": "^0.37.1",
+    "@windowkit/appkit": "^0.38.0",
     "@windowkit/wayland": "^3.1.1",
     "@windowkit/win32": "^0.0.9",
     "dbus-native": "^0.16.0",

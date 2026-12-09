@@ -27,6 +27,7 @@ import type {
 import type { VideoFrames } from './types/video.js';
 import type { LayerSurface } from './types/layersurface.js';
 import type { Surface } from './ntk.js';
+import type { DrawList } from './drawlist.js';
 
 /**
  * A light for `fediffuselighting` / `fespecularlighting`, positions in
@@ -286,6 +287,20 @@ export interface Context2D {
    * it is asked once per bridge after that.
    */
   readonly filterGraph?: FilterGraphSupport;
+  /**
+   * `true` where `drawList` hands a draw list to the native drawing code in
+   * one call — macOS over a @windowkit/appkit with `ctxDrawList`. Absent or
+   * false everywhere else, where a list is decoded into this context's own
+   * methods and is no cheaper than calling them. Ask it through
+   * `batchesDrawLists(ctx)` before encoding one.
+   */
+  readonly batchesDrawLists?: boolean;
+  /**
+   * Run a draw list (see `createDrawList`) and answer how many commands
+   * ran. Present on the macOS and Windows contexts; `drawList(ctx, list)`
+   * runs one on any context.
+   */
+  drawList?(list: Float64Array | DrawList): number;
   /**
    * `graph` run over `source` — the source graphic, premultiplied, the
    * filter region's size — and what it makes drawn with its top-left

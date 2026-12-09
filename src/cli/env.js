@@ -274,6 +274,13 @@ export const ENVIRONMENT = [
           'macOS: filter an image drawn under ctx.filter in JavaScript, ' +
           "not with the bridge's vImage verb.",
       },
+      {
+        name: 'REACT_X11_NO_DRAW_LIST',
+        value: '1',
+        text:
+          'macOS: draw every draw list through the context’s own methods, ' +
+          "not in one call to the bridge's ctxDrawList.",
+      },
     ],
   },
   {
