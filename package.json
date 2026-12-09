@@ -119,7 +119,7 @@
   },
   "optionalDependencies": {
     "@jsquash/avif": "^2.1.1",
-    "@windowkit/appkit": "^0.36.0",
+    "@windowkit/appkit": "^0.38.0",
     "@windowkit/wayland": "^3.1.1",
     "@windowkit/win32": "^0.0.9",
     "dbus-native": "^0.16.0",
