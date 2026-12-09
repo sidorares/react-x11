@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.12.0](https://github.com/sidorares/react-x11/compare/v3.11.1...v3.12.0) (2026-12-08)
+
+
+### Features
+
+* **cocoa:** fonts.layout hands ntk's overflowWrap 'normal' to the bridge ([#1117](https://github.com/sidorares/react-x11/issues/1117)) ([b5706e0](https://github.com/sidorares/react-x11/commit/b5706e0572b9b5580ff18776be753c97cd968dd8))
+
 ## [3.11.1](https://github.com/sidorares/react-x11/compare/v3.11.0...v3.11.1) (2026-12-07)
 
 
