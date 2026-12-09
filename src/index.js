@@ -5,6 +5,18 @@ import './bootstrap.js';
 export { createRoot, Renderer } from './Reconciler.js';
 export { createStyles, flattenStyle } from './styles.js';
 export {
+  BLEND_MODES,
+  DRAW_OP,
+  DRAW_OP_ARGS,
+  DrawList,
+  LINE_CAPS,
+  LINE_JOINS,
+  batchesDrawLists,
+  createDrawList,
+  drawList,
+  replayDrawList,
+} from './drawlist.js';
+export {
   windowIdOf,
   useWindowId,
   windowHandleOf,

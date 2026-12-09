@@ -1952,6 +1952,73 @@ const img = new Image({ width, height, data: rgba }); // keep it memoized
 <canvas onDraw={(ctx) => ctx.drawImage(img, 0, 0, width, height)} />;
 ```
 
+### Draw lists — many shapes in one call
+
+Where a drawing is thousands of small shapes that cannot be merged into one
+path — a chart's scatter of translucent circles, each a fill and a stroke,
+overlapping — the calls cost as much as the drawing. A **draw list** is the
+same commands written into a `Float64Array` and run by the context in one
+call:
+
+```jsx
+import { batchesDrawLists, createDrawList, drawList } from 'react-x11';
+
+const list = createDrawList();
+
+<canvas
+  onDraw={(ctx) => {
+    if (!batchesDrawLists(ctx)) return drawPoints(ctx); // per call
+    list.reset();
+    drawPoints(list); // the same canvas methods, appended
+    drawList(ctx, list);
+  }}
+/>;
+```
+
+`createDrawList()` takes canvas's methods — `save`/`restore`, the
+transforms, `beginPath`, `moveTo`, `lineTo`, `quadraticCurveTo`,
+`bezierCurveTo`, `closePath`, `rect`, `arc`, `ellipse`, `fill(rule)`,
+`stroke`, `clip(rule)`, `fillRect`, `strokeRect`, `clearRect` — and the
+properties `fillStyle` and `strokeStyle` (a colour), `lineWidth`,
+`lineCap`, `lineJoin`, `miterLimit`, `setLineDash`, `lineDashOffset`,
+`globalAlpha` and `globalCompositeOperation`. `setFillColor(r, g, b, a)`
+and `setStrokeColor` take straight 0–1 components with no string to parse.
+It ignores what canvas ignores. `reset()` empties it and keeps its memory,
+so one list serves every frame. There are **no gradients, patterns, images,
+text or shadows** in a list: draw those on the context between lists.
+
+`drawList(ctx, list)` runs a list on any context and answers how many
+commands ran. `batchesDrawLists(ctx)` is whether it is worth encoding one:
+
+| backend                                     | `batchesDrawLists` | what `drawList` does                          |
+| ------------------------------------------- | ------------------ | --------------------------------------------- |
+| macOS, @windowkit/appkit with `ctxDrawList` | `true`             | one call into CoreGraphics                    |
+| macOS, an older bridge; Windows             | `false`            | the context's own methods, command by command |
+| X11, Wayland, the mock                      | `false`            | the same, through `ctx`'s methods             |
+
+Where it is false a list draws the same pixels and costs a little more
+than calling the methods directly, so check before encoding.
+
+A list carries on from the state the context is in — its transform, fill
+and stroke colours, line style, alpha, composite op and clip — and leaves
+the context where it ends, so drawing per call afterwards starts from the
+list's state; a `save` in a list is one the context's `restore` can undo.
+It starts with an empty path, and the path it builds does not outlive it.
+A `restore` in a list with nothing saved in that list is skipped.
+
+On macOS the context draws a list per call instead of whole when the
+result would otherwise differ from per-call drawing: a `filter` or a shadow
+is in force, the fill or stroke style going in is a gradient, a stroke in
+the list has enough subpaths that the per-call path would
+[split it](macos.md#stroking-a-path-with-many-subpaths), or the list is
+malformed. `REACT_X11_NO_DRAW_LIST=1` draws every list per call, to compare
+([debugging.md](debugging.md)).
+
+The format — an opcode, then its operands — is @windowkit/appkit's, and
+`DRAW_OP`, `DRAW_OP_ARGS`, `LINE_CAPS`, `LINE_JOINS` and `BLEND_MODES` are
+exported for a caller that writes the buffer itself; `ctx.drawList(buffer)`
+takes a bare `Float64Array`.
+
 ### `cacheKey` — draw it once
 
 With a `cacheKey` the canvas is rendered once and composited on later

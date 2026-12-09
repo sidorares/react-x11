@@ -36,6 +36,16 @@ import {
   parseCanvasFilter,
 } from './filter.js';
 import { shadowTilesFor } from './shadowtiles.js';
+import {
+  BLEND_MODES,
+  DRAW_OP,
+  DRAW_OP_ARGS,
+  LINE_CAPS,
+  LINE_JOINS,
+  drawListArray,
+  replayDrawList,
+  rgbaString,
+} from '../drawlist.js';
 
 const BLACK = [0, 0, 0, 1];
 
@@ -417,6 +427,109 @@ const STROKE_CHUNK_SUBPATHS = 128;
  */
 const NO_STROKE_CHUNKING = process.env.REACT_X11_NO_STROKE_CHUNKING === '1';
 
+/** `drawList` decodes into the per-call methods even where the bridge runs
+ *  lists whole — the A/B switch, and first aid. Read once. */
+const NO_DRAW_LIST = process.env.REACT_X11_NO_DRAW_LIST === '1';
+
+/**
+ * Whether the bridge may be handed `L` whole: every command one it knows,
+ * complete, and with operands the per-call path would have taken — canvas
+ * ignores a `lineWidth` of 0 where CoreGraphics draws a hairline, and a
+ * RESTORE below what the list saved would pop the surface's own state. And
+ * no stroke that per-call drawing would split (`_strokeChunks`): one
+ * `CGContextStrokePath` over hundreds of subpaths is the quadratic case
+ * chunking exists for, so a list holding one is drawn per call instead —
+ * whatever its ink, which is stricter than `_chunkableStroke` and needs no
+ * state followed through the list to decide.
+ */
+function nativeDrawable(L, chunking, blendModes) {
+  const end = L.length;
+  let depth = 0;
+  let points = 0;
+  let subpaths = 0;
+  let split = false;
+  for (let i = 0; i < end;) {
+    const op = L[i];
+    const a = i + 1;
+    const fixed = DRAW_OP_ARGS[op];
+    if (fixed === undefined) return false;
+    let next = a + fixed;
+    switch (op) {
+      case DRAW_OP.SAVE:
+        depth++;
+        break;
+      case DRAW_OP.RESTORE:
+        if (--depth < 0) return false;
+        break;
+      case DRAW_OP.BEGIN_PATH:
+        points = subpaths = 0;
+        split = false;
+        break;
+      case DRAW_OP.MOVE_TO:
+        if (
+          points + subpaths > 0 &&
+          (points >= STROKE_CHUNK_POINTS || subpaths >= STROKE_CHUNK_SUBPATHS)
+        ) {
+          split = true;
+          points = subpaths = 0;
+        }
+        subpaths++;
+        points++;
+        break;
+      case DRAW_OP.LINE_TO:
+        points++;
+        break;
+      case DRAW_OP.QUAD_TO:
+        points += 2;
+        break;
+      case DRAW_OP.CURVE_TO:
+        points += 3;
+        break;
+      case DRAW_OP.RECT:
+        points += 4;
+        break;
+      case DRAW_OP.ELLIPSE:
+        points += 8;
+        break;
+      case DRAW_OP.STROKE:
+        if (split && chunking) return false;
+        break;
+      case DRAW_OP.LINE_WIDTH:
+      case DRAW_OP.MITER_LIMIT:
+        if (!(L[a] > 0 && L[a] < Infinity)) return false;
+        break;
+      case DRAW_OP.GLOBAL_ALPHA:
+        if (!(L[a] >= 0 && L[a] <= 1)) return false;
+        break;
+      case DRAW_OP.LINE_CAP:
+        if (LINE_CAPS[L[a]] === undefined) return false;
+        break;
+      case DRAW_OP.LINE_JOIN:
+        if (LINE_JOINS[L[a]] === undefined) return false;
+        break;
+      case DRAW_OP.BLEND_MODE: {
+        const mode = BLEND_MODES[L[a]];
+        if (mode === undefined) return false;
+        if (!blendModes && mode !== 'source-over') return false;
+        break;
+      }
+      case DRAW_OP.LINE_DASH: {
+        const count = L[a];
+        if (!(Number.isInteger(count) && count >= 0)) return false;
+        next += count;
+        if (next > end) return false;
+        for (let k = a + 2; k < next; k++) {
+          if (!(L[k] >= 0 && L[k] < Infinity)) return false;
+        }
+        break;
+      }
+    }
+    if (next > end) return false;
+    i = next;
+  }
+  return true;
+}
+
 const SQUARE = Object.freeze([
   { x: 0, y: 0 },
   { x: 0, y: 0 },
@@ -632,6 +745,12 @@ export class BackendContext2D {
       'ctxRoundRectXY' in native && typeof native.ctxRoundRectXY === 'function';
     this._xyOps = 0;
     this._shadowTiles = !NO_SHADOW_TILES;
+    // and a whole draw list in one call, @windowkit/appkit's ctxDrawList
+    // (src/drawlist.js): asked with `in` first, as the others are
+    this._listVerb =
+      'ctxDrawList' in native &&
+      typeof native.ctxDrawList === 'function' &&
+      !NO_DRAW_LIST;
   }
 
   /**
@@ -1055,6 +1174,152 @@ export class BackendContext2D {
     if (!prev) return;
     this._state = prev;
     this._native.ctxRestore(surface);
+  }
+
+  // --- draw lists (src/drawlist.js) ------------------------------------------
+
+  /**
+   * Whether `drawList` hands a list to the bridge in one call — what a
+   * caller asks before encoding one. False on a bridge without
+   * `ctxDrawList` (the Windows bridge, @windowkit/appkit before it), where
+   * a list is decoded into the methods below and is no cheaper than them.
+   */
+  get batchesDrawLists() {
+    return this._listVerb;
+  }
+
+  /**
+   * Run a draw list — a Float64Array in the bridge's format, or a list from
+   * `createDrawList()` — as the calls it encodes would have run, and answer
+   * how many commands ran. Where the bridge runs lists, it goes over whole;
+   * the state it leaves (transform, colours, line style, alpha, blend, the
+   * save stack) is followed into this context's own copy, so drawing per
+   * call afterwards carries on from it. The path a list builds does not
+   * outlive it.
+   *
+   * Some lists are drawn per call instead, because something the methods
+   * do here is not in the format: a `filter` or a shadow in force, a
+   * gradient fill or stroke going in, a stroke the methods would split
+   * (`_strokeChunks`), or a list that does not check out (`nativeDrawable`).
+   */
+  drawList(list) {
+    const L = drawListArray(list);
+    if (!this._listVerb || !this._listGoesWhole(L)) {
+      return replayDrawList(this, L);
+    }
+    const surface = this._s();
+    const n = this._native;
+    // the bridge's colours may be anything — a glyph run sets the fill — and
+    // the list fills in what was in force until it sets its own
+    this._applyFill();
+    this._applyStroke();
+    n.ctxBeginPath(surface);
+    const ran = n.ctxDrawList(surface, L);
+    this._followList(L);
+    // the native path is whatever the list left; the next path starts empty
+    this._cmds.length = 0;
+    this._xyOps = 0;
+    this._pathStale = true;
+    this._dirty();
+    return typeof ran === 'number' ? ran : 0;
+  }
+
+  _listGoesWhole(L) {
+    const st = this._state;
+    if (st.filterInk) return false;
+    if (st.shadowBlur > 0 && parseColor(st.shadowColor)[3] > 0) return false;
+    if (typeof st.fillStyle === 'object' && st.fillStyle !== null) return false;
+    if (typeof st.strokeStyle === 'object' && st.strokeStyle !== null)
+      return false;
+    return nativeDrawable(L, this._strokeChunking, this._blendModes);
+  }
+
+  /**
+   * Bring this context's state to where the list left the bridge's. A
+   * colour becomes its `rgba()` string only where it is read — a SAVE's
+   * snapshot and the end — since a scatter sets two per shape.
+   */
+  _followList(L) {
+    const end = L.length;
+    let fillAt = -1;
+    let strokeAt = -1;
+    const settle = () => {
+      const st = this._state;
+      if (fillAt >= 0) {
+        st.fillStyle = rgbaString(
+          L[fillAt],
+          L[fillAt + 1],
+          L[fillAt + 2],
+          L[fillAt + 3],
+        );
+        fillAt = -1;
+      }
+      if (strokeAt >= 0) {
+        st.strokeStyle = rgbaString(
+          L[strokeAt],
+          L[strokeAt + 1],
+          L[strokeAt + 2],
+          L[strokeAt + 3],
+        );
+        strokeAt = -1;
+      }
+    };
+    for (let i = 0; i < end;) {
+      const op = L[i];
+      const a = i + 1;
+      let next = a + DRAW_OP_ARGS[op];
+      const st = this._state;
+      switch (op) {
+        case DRAW_OP.SAVE:
+          settle();
+          this._stack.push({ ...st, dash: [...st.dash] });
+          break;
+        case DRAW_OP.RESTORE:
+          fillAt = strokeAt = -1;
+          this._state = this._stack.pop();
+          break;
+        case DRAW_OP.SET_TRANSFORM:
+          st.ctm = [L[a], L[a + 1], L[a + 2], L[a + 3], L[a + 4], L[a + 5]];
+          break;
+        case DRAW_OP.TRANSFORM:
+          this._concat(L[a], L[a + 1], L[a + 2], L[a + 3], L[a + 4], L[a + 5]);
+          break;
+        case DRAW_OP.CLIP:
+          st.clip = NON_RECT;
+          break;
+        case DRAW_OP.FILL_COLOR:
+          fillAt = a;
+          break;
+        case DRAW_OP.STROKE_COLOR:
+          strokeAt = a;
+          break;
+        case DRAW_OP.LINE_WIDTH:
+          st.lineWidth = L[a];
+          break;
+        case DRAW_OP.LINE_CAP:
+          st.lineCap = LINE_CAPS[L[a]];
+          break;
+        case DRAW_OP.LINE_JOIN:
+          st.lineJoin = LINE_JOINS[L[a]];
+          break;
+        case DRAW_OP.MITER_LIMIT:
+          st.miterLimit = L[a];
+          break;
+        case DRAW_OP.LINE_DASH:
+          next += L[a];
+          st.dashOffset = L[a + 1];
+          st.dash = Array.from(L.subarray(a + 2, next));
+          break;
+        case DRAW_OP.GLOBAL_ALPHA:
+          st.globalAlpha = L[a];
+          break;
+        case DRAW_OP.BLEND_MODE:
+          st.gco = BLEND_MODES[L[a]];
+          break;
+      }
+      i = next;
+    }
+    settle();
   }
 
   /**

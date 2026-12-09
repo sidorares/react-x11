@@ -2568,3 +2568,35 @@ async function _MediaPromises(app: unknown) {
   void [devices, off, stop, width, both, screen, png, queued];
 }
 void _MediaPromises;
+
+// Draw lists — canvas commands run by a context in one call
+// (docs/elements.md, "Draw lists").
+import {
+  DRAW_OP,
+  batchesDrawLists,
+  createDrawList,
+  drawList as runDrawList,
+} from 'react-x11';
+const _drawListScene = (
+  <canvas
+    onDraw={(ctx) => {
+      if (!batchesDrawLists(ctx)) return;
+      const list = createDrawList(4096);
+      list.beginPath();
+      list.arc(10, 10, 4, 0, Math.PI * 2);
+      list.setFillColor(1, 0, 0, 0.5);
+      list.fill('evenodd');
+      list.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+      list.lineCap = 'round';
+      list.stroke();
+      const ran: number = runDrawList(ctx, list);
+      const raw: number | undefined = ctx.drawList?.(
+        new Float64Array([DRAW_OP.FILL_RECT, 0, 0, 1, 1]),
+      );
+      // @ts-expect-error — a cap the format has no number for
+      list.lineCap = 'nub';
+      void [ran, raw];
+    }}
+  />
+);
+void _drawListScene;

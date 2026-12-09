@@ -90,6 +90,7 @@
     "docs:test": "npm --prefix website test",
     "bench:presenters": "node --import tsx scripts/bench/presenters.js",
     "bench:touched": "node scripts/bench/touched.js",
+    "bench:drawlist": "node scripts/bench/drawlist.js",
     "bench:grid": "node --import tsx scripts/bench/grid/bench.mjs"
   },
   "repository": {

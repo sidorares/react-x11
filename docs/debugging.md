@@ -226,6 +226,16 @@ drawing that strokes thousands of subpaths ever looks wrong at its seams.
 Nothing on X11 reads it: there a stroke is one coverage mask, so splitting
 would be a loss.
 
+## `REACT_X11_NO_DRAW_LIST=1` (macOS)
+
+A draw list (`drawList(ctx, list)`, [elements.md](elements.md#draw-lists--many-shapes-in-one-call))
+goes to the bridge's `ctxDrawList` in one call where the bridge has it.
+This switch draws every list through the context's own methods, command by
+command, as a bridge without the verb does — the same pixels, one crossing
+per command. Set it to compare the two, or as first aid if a list ever
+draws differently from the calls it was encoded from. `batchesDrawLists`
+answers `false` under it.
+
 ## `REACT_X11_NO_NATIVE_FILTER=1` (macOS)
 
 An image or a surface drawn under `ctx.filter` goes through the bridge's
