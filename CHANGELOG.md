@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.13.0](https://github.com/sidorares/react-x11/compare/v3.12.0...v3.13.0) (2026-12-09)
+
+
+### Features
+
+* draw lists — canvas commands run by the context in one call, over @windowkit/appkit's ctxDrawList ([#1119](https://github.com/sidorares/react-x11/issues/1119)) ([a6ebbf7](https://github.com/sidorares/react-x11/commit/a6ebbf7d3087fae4cbb8632a637dd2a8991d90c4))
+
 ## [3.12.0](https://github.com/sidorares/react-x11/compare/v3.11.1...v3.12.0) (2026-12-08)
 
 
