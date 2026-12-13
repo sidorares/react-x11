@@ -98,7 +98,7 @@ export {
   isLayerSurface,
   LayerSurface,
 } from './layersurface.js';
-export { NoMediaPlaybackError } from './mediaplayback.js';
+export { NoMediaPlaybackError, canPlayMediaType } from './mediaplayback.js';
 // Media capture: devices, tracks, the screen, and audio out
 // (design/architecture/media-capture.md, docs/media.md).
 export {

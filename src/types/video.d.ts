@@ -115,6 +115,17 @@ export class NoMediaPlaybackError extends Error {
   readonly code: 'ENOMEDIAPLAYBACK';
 }
 
+/**
+ * Whether `app`'s platform player plays what a MIME type names, its `codecs`
+ * parameter counted, as a page's `canPlayType` asks before it picks a
+ * `<source>`: on a Mac with no AV1 decoder, `video/mp4; codecs="av01.…"` is
+ * false where `video/mp4` is true. False where the app plays nothing
+ * (`useSupports('mediaPlayback')`); null where it plays and its bridge
+ * cannot say, for the caller to judge by the container alone. Synchronous,
+ * in a `<Frame>` pane as much as in a window.
+ */
+export function canPlayMediaType(app: NtkApp, type: string): boolean | null;
+
 /** `onLoadedMetadata`: the stream's size, and how long it is. */
 export interface VideoMetadataEvent {
   /** Source pixels. */

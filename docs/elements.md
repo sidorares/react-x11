@@ -1842,6 +1842,15 @@ const playback = useSupports('mediaPlayback');
 }
 ```
 
+Whether the player can play a particular file is a second question, which
+`canPlayMediaType(app, type)` answers: the MIME type with its `codecs`
+parameter, as a page's `canPlayType` asks before it picks one of a video's
+`<source>`s. AVFoundation decodes AV1 only on a Mac with an AV1 decoder (an
+M3 or later), so `video/mp4; codecs="av01.0.05M.10"` is false on an M1
+where `video/mp4` is true, and a page that lists AV1 before H.264 should be
+handed the H.264. It is false where `mediaPlayback` is, and null over a
+bridge from before the question, for the caller to judge by the container.
+
 ## `<audio>` {#audio}
 
 `<video src>` without a picture: a path or URL the platform plays, heard

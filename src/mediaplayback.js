@@ -20,6 +20,21 @@ export function canPlayMedia(app) {
 }
 
 /**
+ * Whether `app`'s platform player plays what a MIME type names, its
+ * `codecs` parameter counted — what a page's `canPlayType` asks, and what
+ * picks a `<source>`: `video/mp4; codecs="av01.0.05M.10"` is false on a Mac
+ * with no AV1 decoder, where `video/mp4` alone is true. False where the app
+ * plays nothing (`canPlayMedia`), and null where it plays and cannot say —
+ * a bridge from before the question (@windowkit/appkit's
+ * `playerCanPlayType`) — for a caller to answer from the container alone.
+ */
+export function canPlayMediaType(app, type) {
+  if (!canPlayMedia(app)) return false;
+  if (typeof app.canPlayType !== 'function') return null;
+  return Boolean(app.canPlayType(String(type ?? '')));
+}
+
+/**
  * `<video src>` or `<audio src>` where this backend has no platform player —
  * the error `onError` is handed, so an application can tell it from a file
  * that would not play. `element` names which asked.

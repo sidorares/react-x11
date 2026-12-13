@@ -274,6 +274,13 @@ export class CocoaApp {
     if (canPlay(native) && !pane) {
       this.createPlayer = (src, options) => new CocoaPlayer(this, src, options);
     }
+    // What a player would play, a type's codecs counted
+    // (`canPlayMediaType`): AVFoundation's answer, which needs no
+    // NSApplication, so a pane asks its own bridge — the host's player is
+    // the same machine's AVFoundation.
+    if (typeof native.playerCanPlayType === 'function') {
+      this.canPlayType = (type) => native.playerCanPlayType(type);
+    }
     // Cameras, microphones, the audio out and screenshots
     // (src/cocoa/capture.js), where the bridge has the capture verbs: the
     // rung src/media/capture.js asks first, and its presence is what
