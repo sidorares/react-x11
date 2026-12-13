@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.14.0](https://github.com/sidorares/react-x11/compare/v3.13.0...v3.14.0) (2026-12-13)
+
+
+### Features
+
+* canPlayMediaType says whether the platform player plays a MIME type with its codecs, as a page's canPlayType asks ([#1121](https://github.com/sidorares/react-x11/issues/1121)) ([151fe20](https://github.com/sidorares/react-x11/commit/151fe2006b222db2f196d19dcf068ca99210f249))
+
 ## [3.13.0](https://github.com/sidorares/react-x11/compare/v3.12.0...v3.13.0) (2026-12-09)
 
 
