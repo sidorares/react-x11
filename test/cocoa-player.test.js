@@ -13,7 +13,12 @@ import assert from 'node:assert/strict';
 import React from 'react';
 
 import { CocoaApp } from '../src/cocoa/app.js';
-import { NoMediaPlaybackError, createRoot, useSupports } from '../src/index.js';
+import {
+  NoMediaPlaybackError,
+  canPlayMediaType,
+  createRoot,
+  useSupports,
+} from '../src/index.js';
 import { setScaleForTests } from '../src/scale.js';
 import {
   cleanupCocoa,
@@ -320,4 +325,37 @@ test('a <Frame> pane its host does not play for refuses src', async () => {
   } finally {
     await root.unmount();
   }
+});
+
+test("canPlayMediaType asks the bridge, a type's codecs counted, in a window and in a pane", async () => {
+  // a page's <source> list is AV1 then H.264: a Mac with no AV1 decoder is
+  // handed the AV1 file and shows nothing unless the codecs are asked
+  const fake = fakeCocoaBridge();
+  const asked = [];
+  const native = new Proxy(fake, {
+    get: (target, name) =>
+      name === 'playerCanPlayType'
+        ? (type) => (asked.push(type), target.playerCanPlayType(type))
+        : target[name],
+  });
+  const window = new CocoaApp(native);
+  assert.equal(canPlayMediaType(window, 'video/mp4'), true);
+  assert.equal(
+    canPlayMediaType(window, 'video/mp4; codecs="av01.0.05M.10"'),
+    false,
+  );
+  assert.deepEqual(asked, ['video/mp4', 'video/mp4; codecs="av01.0.05M.10"']);
+  // a pane plays through its host, and asks its own bridge: the same Mac
+  const pane = new CocoaApp(native, { pane: true });
+  assert.equal(typeof pane.canPlayType, 'function');
+  // a bridge from before the question can play and cannot say
+  const older = new Proxy(fakeCocoaBridge(), {
+    get: (t, name) => (name === 'playerCanPlayType' ? undefined : t[name]),
+  });
+  assert.equal(canPlayMediaType(new CocoaApp(older), 'video/mp4'), null);
+  // and one with no player plays nothing
+  const none = new Proxy(fakeCocoaBridge(), {
+    get: (t, name) => (name === 'createPlayer' ? undefined : t[name]),
+  });
+  assert.equal(canPlayMediaType(new CocoaApp(none), 'video/mp4'), false);
 });

@@ -676,7 +676,14 @@ export interface FakeMediaPlayer {
  * before the first render — on `createMockApp()`'s app, handed to
  * `renderX11` as `app`.
  */
-export function fakeMediaPlayers(app: NtkApp): {
+export function fakeMediaPlayers(
+  app: NtkApp,
+  options?: {
+    /** What `canPlayMediaType(app, type)` answers: whether the fake plays
+     *  a MIME type with its codecs. Without it the app cannot say. */
+    canPlayType?: (type: string) => boolean;
+  },
+): {
   /** Every player made, in order. */
   readonly players: readonly FakeMediaPlayer[];
   /** The newest, or null. */

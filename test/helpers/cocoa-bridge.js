@@ -154,6 +154,8 @@ export function fakeCocoaBridge({ screens } = {}) {
       players.set(id, { url, options, layer, fresh: false, size: null });
       return { id, layer };
     },
+    playerCanPlayType: (type) =>
+      !/av01/i.test(type) && /^(video|audio)\/mp4\b/i.test(type),
     playerSet() {},
     playerSeek() {},
     playerCopyFrame(id, surface) {

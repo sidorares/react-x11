@@ -88,8 +88,9 @@ class FakePlayer extends PlayerState {
  * in order, and the newest. Call it before the first render that asks
  * `useSupports('mediaPlayback')`.
  */
-export function fakeMediaPlayers(app) {
+export function fakeMediaPlayers(app, { canPlayType } = {}) {
   const players = [];
+  if (canPlayType) app.canPlayType = canPlayType;
   app.createPlayer = (src, options = {}) => {
     const player = new FakePlayer(src, options);
     players.push(player);
