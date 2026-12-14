@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.14.1](https://github.com/sidorares/react-x11/compare/v3.14.0...v3.14.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* dev's compile-error window drops terminal colour codes, and the top-level-call error names a fix that works ([#1126](https://github.com/sidorares/react-x11/issues/1126)) ([5b5d4f8](https://github.com/sidorares/react-x11/commit/5b5d4f8ff5bf3b3c056df7f7dbcdf78ffd9d2a78))
+
 ## [3.14.0](https://github.com/sidorares/react-x11/compare/v3.13.0...v3.14.0) (2026-12-13)
 
 
