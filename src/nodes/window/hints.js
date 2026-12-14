@@ -2,6 +2,7 @@
 // the CreateWindow attributes, _NET_WM_STATE, Motif decorations,
 // WM_NORMAL_HINTS and transientFor.
 
+import { currentRegistration } from '../../application.js';
 import { flattenStyle, isEventProp } from '../../styles.js';
 import { windowIdOf } from '../../windowid.js';
 import { DEV, shallowEqual } from '../util.js';
@@ -239,8 +240,13 @@ export function windowAttributes(props, scale = 1) {
   //
   // X11 carries a *pair* — an instance naming this window and a class naming
   // the application — and everything since carries one string. The class is
-  // the application's, so the class is what a single-id backend is given; the
-  // pair itself still reaches `setClass` from the props (`applyWindowHints`).
+  // the application's, so the class is what a single-id backend is given.
+  //
+  // The pair goes out as `wmClass`, which is the key ntk's Window constructor
+  // reads: it writes `WM_CLASS` there, before the window is mapped, and a
+  // window manager matches the window to its launcher when it frames it — at
+  // the map. Only the old prop name used to reach that key, so a window born
+  // with `appId` had no `WM_CLASS` until a later render changed it.
   const identity = attributes.appId ?? attributes.wmClass;
   if (identity !== undefined) {
     attributes.appId = Array.isArray(identity)
@@ -248,6 +254,9 @@ export function windowAttributes(props, scale = 1) {
       : identity && typeof identity === 'object'
         ? (identity.class ?? identity.instance)
         : identity;
+    const pair = wmClassPair(identity);
+    if (pair) attributes.wmClass = pair;
+    else delete attributes.wmClass;
   }
   if (props.style !== undefined) {
     const style = flattenStyle(props.style);
@@ -257,6 +266,46 @@ export function windowAttributes(props, scale = 1) {
   }
   return attributes;
 }
+/**
+ * The X11 `WM_CLASS` pair, `[instance, class]`, an identity prop names — in
+ * any of its three spellings — or undefined for none. A half left out is the
+ * other half: ICCCM wants both strings, and `"undefined"` is no instance.
+ */
+export function wmClassPair(identity) {
+  if (identity == null || identity === '') return undefined;
+  let instance;
+  let cls;
+  if (Array.isArray(identity)) [instance, cls] = identity;
+  else if (typeof identity === 'object') {
+    ({ instance, class: cls } = identity);
+  } else instance = cls = identity;
+  instance ??= cls;
+  cls ??= instance;
+  if (instance == null || instance === '') return undefined;
+  return [String(instance), String(cls)];
+}
+
+/**
+ * The `WM_CLASS` of a window that names no identity of its own: the id
+ * `registerApplication({ appId })` registered, as both halves.
+ *
+ * The default because it is the one answer that is right. That id is by
+ * spec the basename of the app's `.desktop` file, and `StartupWMClass` in it
+ * is what the shell matches a window's class against — so a window carrying
+ * it is grouped under the launcher, named after the app and handed its
+ * global menu, and a window carrying nothing is "Unknown" with a generic
+ * icon. The notification, tray and launcher hooks default to the same id,
+ * and the Wayland backend's `app_id` falls back the same way. `<window
+ * appId>` is the seam: a window that names one keeps it.
+ *
+ * Read when the window is created, so the registration has to have settled
+ * by then — `await registerApplication(...)` before the first render — and
+ * it exists only where the bus answered (src/application.js).
+ */
+export function registeredWmClass() {
+  return wmClassPair(currentRegistration()?.appId);
+}
+
 /**
  * The `_NET_WM_STATE` names these props ask for. `states` is the general
  * mechanism; `fullscreen` and `alwaysOnTop` are sugar for the two everyone
@@ -314,8 +363,8 @@ export class WindowHints {
   /**
    * Window-manager hints that changed since the last render (ntk >= 3.5.0).
    * Creation is handled by ntk's Window constructor — every non-event prop
-   * is forwarded there as a creation attribute — so this only has to cover
-   * updates.
+   * is forwarded there as a creation attribute, `appId` as the `wmClass` it
+   * reads — so this only has to cover updates.
    *
    * Size hints are flat props — `minWidth`, `maxHeight`, `widthInc`… — and
    * so is the geometry they constrain. They only had to hide inside a
@@ -342,13 +391,14 @@ export class WindowHints {
         this._sendSizeHints(next);
       }
     }
+    // Creation wrote it already (`windowAttributes`, `realize()`); this is a
+    // change of mind. One that drops the prop goes back to the registered id
+    // rather than leaving the old one behind.
     const identity = next.appId ?? next.wmClass;
     const wasIdentity = prev.appId ?? prev.wmClass;
-    if (!shallowEqual(identity, wasIdentity) && identity) {
-      const c = identity;
-      if (Array.isArray(c)) wnd.setClass?.(c[0], c[1]);
-      else if (typeof c === 'object') wnd.setClass?.(c.instance, c.class);
-      else wnd.setClass?.(c);
+    if (!shallowEqual(identity, wasIdentity)) {
+      const pair = wmClassPair(identity) ?? registeredWmClass();
+      if (pair) wnd.setClass?.(pair[0], pair[1]);
     }
     if (!shallowEqual(next.windowType, prev.windowType) && next.windowType) {
       wnd.setWindowType?.(next.windowType);

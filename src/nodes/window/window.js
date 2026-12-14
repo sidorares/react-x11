@@ -39,6 +39,7 @@ import {
   windowStates,
   applyWindowStates,
   applyDecorations,
+  registeredWmClass,
   WINDOW_SEMANTIC_NAMES,
   WindowHints,
 } from './hints.js';
@@ -379,6 +380,12 @@ export class WindowNode extends Scrollable(Node) {
     // with 0 — transparent black — when the ARGB visual is really there.
     if (this.props.transparent)
       Object.assign(attributes, this._argbAttributes());
+    // A window that names no identity is the registered application's, and
+    // ntk writes `WM_CLASS` from this before the map (`registeredWmClass`).
+    if (attributes.wmClass === undefined) {
+      const registered = registeredWmClass();
+      if (registered) attributes.wmClass = registered;
+    }
     // **Smooth scrolling, where the server can — and where the window turns
     // out to want it.** XI2 carries a scroll as the device's own valuators,
     // so a touchpad's two-finger scroll arrives as the fractions of a notch
