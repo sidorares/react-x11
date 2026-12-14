@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import React from 'react';
 import { describeError, ErrorWindow } from '../src/cli/errorwindow.js';
 import { createRoot } from '../src/index.js';
+import { createTransformer } from '../src/refresh/loader.js';
 import { createMockApp } from '../src/testing/mock-app.js';
 import { cleanup, renderX11, userEvent } from '../src/testing/index.js';
 
@@ -164,6 +165,136 @@ test('a compile error with no position keeps the frame it carries as detail', ()
     assert.match(info.detail, /^ {2}1 \| import \{ createRoot \}/);
     assert.strictEqual(info.location, null);
   });
+});
+
+test('a coloured compile error reaches the window without its escape codes', () => {
+  withApp((dir, file) => {
+    // babel's frame as a colour terminal gets it, and no position: the
+    // frame is all the window has to show
+    const error = new SyntaxError(
+      `${file}: \x1b[1mUnexpected\x1b[22m token\n` +
+        `\x1b[0m \x1b[90m 7 |\x1b[39m \x1b[36mexport\x1b[39m \x1b[36mdefault\x1b[39m\n` +
+        `\x1b[31m\x1b[1m>\x1b[22m\x1b[39m\x1b[90m 8 |\x1b[39m   \x1b[36mreturn\x1b[39m\x1b[0m`,
+    );
+    const info = describeError({ kind: 'compile', error, filename: file }, dir);
+    assert.strictEqual(info.heading, 'SyntaxError: Unexpected token');
+    assert.strictEqual(info.detail, '  7 | export default\n> 8 |   return');
+  });
+});
+
+// The rehearsal's error, end to end: a save with a top-level call of a named
+// import, compiled by the hot loader in a terminal that takes colour, shown
+// in the window.
+test('a top-level named-import call opens on the call, with no escape codes anywhere in the window', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'react-x11-errwin-')));
+  const file = join(dir, 'Counter.tsx');
+  const source = [
+    "import React from 'react';",
+    "import { registerApplication } from 'react-x11';",
+    '',
+    'type Props = { start: number };',
+    'const hello = <text>hi</text>;',
+    '',
+    "await registerApplication({ appId: 'com.example.X' });",
+    '',
+    'export default function Counter({ start }: Props) {',
+    '  return hello;',
+    '}',
+  ];
+  writeFileSync(file, source.join('\n'));
+  const forced = process.env.FORCE_COLOR;
+  process.env.FORCE_COLOR = '1';
+  let error;
+  try {
+    const t = await createTransformer();
+    assert.throws(
+      () => t.transform(source.join('\n'), file),
+      (err) => ((error = err), true),
+    );
+  } finally {
+    if (forced === undefined) delete process.env.FORCE_COLOR;
+    else process.env.FORCE_COLOR = forced;
+  }
+  // the premise: babel coloured its frame, as it does for `dev` in a terminal
+  assert.ok(error.message.includes('\x1b['), 'babel coloured its frame');
+
+  const fontDir = join(
+    dirname(createRequire(import.meta.url).resolve('katex/package.json')),
+    'dist',
+    'fonts',
+  );
+  const opened = [];
+  try {
+    const failure = { kind: 'compile', error, filename: file };
+    const info = describeError(failure, dir);
+    assert.doesNotMatch(JSON.stringify(info), /\\u001b/);
+    assert.match(
+      info.heading,
+      /^SyntaxError: react-x11\/refresh: `registerApplication`/,
+    );
+    assert.strictEqual(
+      info.heading,
+      'SyntaxError: react-x11/refresh: `registerApplication` is a named import called at module top level inside a hot module.',
+      'what is wrong, in a sentence',
+    );
+    assert.match(
+      info.hint,
+      /^Named imports here become live bindings.*`import \* as ReactX11 from 'react-x11'`/,
+      'and what to do about it, as the hint',
+    );
+    assert.strictEqual(info.detail, '', 'the window draws its own excerpt');
+    assert.strictEqual(info.location.where, 'Counter.tsx:7:7');
+    assert.strictEqual(
+      info.excerpt.find((line) => line.at).text,
+      source[6],
+      'the line of the source, past the types and the JSX',
+    );
+
+    const { getByText, queryAllByText } = await renderX11(
+      h(ErrorWindow, {
+        failure,
+        title: 'Counter.tsx — error',
+        openSource: (target) => opened.push(target),
+      }),
+      {
+        wrap: false,
+        fonts: {
+          'sans-serif': join(fontDir, 'KaTeX_Main-Regular.ttf'),
+          monospace: join(fontDir, 'KaTeX_Typewriter-Regular.ttf'),
+        },
+      },
+    );
+    assert.deepStrictEqual(
+      // ESC, or the symbol a font draws for it
+      // eslint-disable-next-line no-control-regex
+      queryAllByText(/[\x1b\u241b]/).map((node) => node.textContent()),
+      [],
+    );
+    // the caret stands under the call, and a click on the call opens it
+    const code = getByText(source[6]);
+    const caret = getByText(/^ *\^$/);
+    const under = caret.textCaretRect(caret.textContent().length - 1).x;
+    const target = code.textCaretRect(
+      source[6].indexOf('registerApplication'),
+    ).x;
+    assert.ok(
+      Math.abs(under - target) < 0.5,
+      `the caret at ${under}, the call at ${target}`,
+    );
+    const left = code.textCaretRect(
+      source[6].indexOf('registerApplication') + 3,
+    ).x;
+    await userEvent.click(code, {
+      dx: left + 2 - (code.abs.x + code.abs.width / 2),
+    });
+    assert.deepStrictEqual(
+      opened.map(({ line, column }) => [line, column]),
+      [[7, source[6].indexOf('registerApplication') + 1]],
+    );
+  } finally {
+    await cleanup();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a component that returns a bare string is pointed at by its return', async () => {

@@ -539,8 +539,12 @@ stop it, in one place — see docs/desktop.md for the worked example.
   tools. A module whose exports are all components self-accepts, so no
   accept handlers are written by hand. The constraints — no
   _named_-import calls at module top level (bindings become `let`s
-  initialized in a microtask — use the default import, e.g.
-  `React.createContext`), classic JSX runtime only, one statement per
+  initialized in a microtask — call through a default or namespace
+  import, which bind at once: `React.createContext`, but
+  `import * as ReactX11` for anything past `createRoot`, since
+  react-x11's default is `{ createRoot }` alone; the error names the
+  route that works, from `KNOWN_DEFAULTS` in `src/refresh/loader.js`),
+  classic JSX runtime only, one statement per
   injected prelude line — are enforced as transform/registration errors
   (`test/refresh-transform.test.js` pins the messages;
   `test/refresh-hot.test.js` is the end-to-end reload). Identity that

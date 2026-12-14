@@ -13,6 +13,7 @@
 // the tests can read it without rendering anything.
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import React from 'react';
 import {
   editorName,
@@ -119,10 +120,14 @@ export function columnOfSpanAt(spans, index, lineLength) {
 export function describeError(failure, cwd = process.cwd()) {
   const { kind, error, filename = null, componentStack = '' } = failure;
   const rel = (file) => relative(cwd, file) || file;
-  const message = String(error?.message ?? error);
+  // A message can be dressed for the terminal: babel colours its code
+  // frame when stdout takes colour, and the same string reaches this window,
+  // which would draw every escape sequence as text.
+  const message = stripVTControlCharacters(String(error?.message ?? error));
   const name = error?.name && error.name !== 'Error' ? error.name : 'Error';
 
   let heading;
+  let compileHint = null;
   let detail = '';
   let location = null;
   if (kind === 'compile') {
@@ -133,6 +138,16 @@ export function describeError(failure, cwd = process.cwd()) {
       what = what.slice(filename.length + 2);
     }
     what = what.replace(/ \(\d+:\d+\)$/, '');
+    // react-x11's own compile errors say what is wrong in their first
+    // sentence and what to do in the rest: the rest is the hint, where its
+    // `code` is set as code, rather than a paragraph of heading
+    if (what.startsWith('react-x11/')) {
+      const end = what.search(/\.\s+(?=[A-Z])/);
+      if (end !== -1) {
+        compileHint = what.slice(end + 1).trim();
+        what = what.slice(0, end + 1);
+      }
+    }
     heading = `${name}: ${what}`;
     if (filename && error?.loc?.line) {
       location = {
@@ -199,7 +214,10 @@ export function describeError(failure, cwd = process.cwd()) {
   return {
     kind,
     heading,
-    hint: kind === 'compile' ? null : hintFor(message, components[0] ?? null),
+    hint:
+      kind === 'compile'
+        ? compileHint
+        : hintFor(message, components[0] ?? null),
     detail,
     location: location && {
       ...location,

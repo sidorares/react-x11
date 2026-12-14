@@ -137,7 +137,8 @@ export function componentNamed(name) {
 // The injected prelude and footer reach everything through this default
 // export: inside a hot module, named imports are rewritten to live
 // bindings that initialize in a microtask, and module-scope code runs
-// before that — only the default binding is initialized synchronously.
+// before that — only default and namespace bindings are initialized
+// synchronously.
 export default {
   register(type, id) {
     RefreshRuntime.register(type, id);

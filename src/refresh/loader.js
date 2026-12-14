@@ -184,6 +184,90 @@ function validateOptions(babel, options) {
   return { extensions, prelude, ignore };
 }
 
+/**
+ * What a module's default export carries, where the loader knows: the names
+ * a top-level call may go through the default import for. React's default is
+ * the whole API; react-x11's is `{ createRoot }` alone (src/index.js), so
+ * `ReactX11.registerApplication` is undefined and advice to write it would
+ * send the developer from one error to the next. Any other module's default
+ * is unknown here, and the advice is the namespace import, which works for
+ * every module.
+ */
+export const KNOWN_DEFAULTS = new Map([
+  ['react', null], // null: every named export
+  ['react-x11', new Set(['createRoot'])],
+]);
+
+function defaultCarries(source, imported) {
+  if (!KNOWN_DEFAULTS.has(source)) return false;
+  const names = KNOWN_DEFAULTS.get(source);
+  return names === null || names.has(imported);
+}
+
+/** `react-x11` → `ReactX11`, `./store.js` → `Store`: a name for a
+ * namespace import of `source` the message can write out. */
+export function namespaceNameFor(source) {
+  const last = source.replace(/\/+$/, '').split('/').pop() || 'Module';
+  const base = last.replace(/\.[cm]?[jt]sx?$/, '');
+  const name = base
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join('');
+  return /^[A-Za-z]/.test(name) ? name : `Module${name}`;
+}
+
+/**
+ * The error for a named import called at module top level, with a fix that
+ * works for the module it comes from: through the default import where its
+ * default is known to carry the name, else through a namespace import
+ * (which hot-module-replacement binds synchronously, as it does a default),
+ * using the local name of one the file already has.
+ */
+function topLevelCallMessage(program, specifier, local) {
+  const source = specifier.parent.source.value;
+  const { imported } = specifier.node;
+  const name = imported.type === 'Identifier' ? imported.name : imported.value;
+  const existing = (type) => {
+    for (const node of program.node.body) {
+      if (node.type !== 'ImportDeclaration' || node.source.value !== source) {
+        continue;
+      }
+      const spec = node.specifiers.find((s) => s.type === type);
+      if (spec) return spec.local.name;
+    }
+    return null;
+  };
+  let route;
+  if (defaultCarries(source, name)) {
+    const ns =
+      existing('ImportDefaultSpecifier') ??
+      existing('ImportNamespaceSpecifier') ??
+      namespaceNameFor(source);
+    route =
+      `Call it through the default import instead ` +
+      `(\`${ns}.${name}(...)\`, not \`${local}(...)\`)`;
+  } else {
+    const ns = existing('ImportNamespaceSpecifier');
+    route = ns
+      ? `Call it through the namespace import instead ` +
+        `(\`${ns}.${name}(...)\`, not \`${local}(...)\`)`
+      : `Call it through a namespace import instead (\`import * as ` +
+        `${namespaceNameFor(source)} from '${source}'\`, then ` +
+        `\`${namespaceNameFor(source)}.${name}(...)\`)`;
+  }
+  return (
+    `react-x11/refresh: \`${local}\` is a named import called at ` +
+    `module top level inside a hot module. Named imports here ` +
+    `become live bindings that hot-module-replacement ` +
+    `initializes in a microtask, so \`${local}\` is still ` +
+    `undefined when this line runs. ${route}, or move the call ` +
+    `inside a component, an effect or a function — and keep identity ` +
+    `that must survive a reload (contexts, stores) in a module outside ` +
+    `the hot graph.`
+  );
+}
+
 // The two per-module analyses, one babel pass:
 //
 //  - the enforced constraint: a *named* import called at module top level.
@@ -221,19 +305,15 @@ function makeGuardPlugin(onModuleInfo) {
                 (t.isTaggedTemplateExpression(parent.node) &&
                   parent.node.tag === ref.node);
               if (!called) continue;
-              const name = ref.node.name;
-              throw ref.buildCodeFrameError(
-                `react-x11/refresh: \`${name}\` is a named import called at ` +
-                  `module top level inside a hot module. Named imports here ` +
-                  `become live bindings that hot-module-replacement ` +
-                  `initializes in a microtask, so \`${name}\` is still ` +
-                  `undefined when this line runs. Call it through the ` +
-                  `default import instead (React.createContext(...), not ` +
-                  `createContext(...)), or move the call inside a component ` +
-                  `or function — and keep identity that must survive a ` +
-                  `reload (contexts, stores) in a module outside the hot ` +
-                  `graph.`,
+              const err = ref.buildCodeFrameError(
+                topLevelCallMessage(path, binding.path, ref.node.name),
               );
+              // Where, as a parse error says it: babel's frame is in the
+              // message, coloured for a terminal, and `react-x11 dev`'s
+              // window draws its own excerpt from this instead.
+              const { start } = ref.node.loc ?? {};
+              if (start) err.loc = { line: start.line, column: start.column };
+              throw err;
             }
           }
 

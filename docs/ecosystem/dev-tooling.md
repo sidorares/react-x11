@@ -305,12 +305,31 @@ These constraints are enforced as errors:
 
 - **A named import called at module top level inside a hot module is a
   transform error.** Named imports become live bindings initialized in a
-  microtask, so at module scope the value is still undefined. Use the
-  default import at top level (`React.createContext(...)`, not
-  `createContext(...)`); inside components anything goes. The entry is
-  transformed like the rest, so a named `createRoot` import followed by a
-  top-level `await createRoot()` is this error: write
-  `ReactX11.createRoot()` there.
+  microtask, so at module scope the value is still undefined. A default or
+  namespace import is bound at once, so at top level call through one of
+  those, or move the call into a component or an effect, where anything
+  goes. Which one works depends on the module, and the error names the one
+  that does:
+  - React's default import is its whole API: `React.createContext(...)`,
+    not `createContext(...)`.
+  - react-x11's default import is `{ createRoot }` and nothing else. A
+    top-level `await createRoot()` becomes `ReactX11.createRoot()`, but
+    `ReactX11.registerApplication` is undefined. Anything else goes through
+    a namespace import:
+
+    ```js
+    import * as ReactX11 from 'react-x11';
+
+    await ReactX11.registerApplication({ appId: 'com.example.Counter' });
+    ```
+
+  - For any other module the error suggests a namespace import, which
+    works whatever the module's default export holds.
+
+  The entry is transformed like the rest, so the entry is held to this
+  rule too. Identity that must survive a reload, such as contexts and
+  stores, belongs in a module outside the hot graph.
+
 - **Only the classic JSX runtime.** `jsxRuntime: 'automatic'` throws: the
   automatic runtime appends its `react/jsx-runtime` import to the last
   import's line, which the line-oriented import rewrite breaks.
