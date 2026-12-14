@@ -223,9 +223,11 @@ StartupWMClass=com.example.myapp
 MimeType=x-scheme-handler/com.example.myapp;
 ```
 
-`StartupWMClass` must match the `appId` prop on your `<window>`, or the
-window manager cannot match the window that appears to the launch that asked
-for it.
+`StartupWMClass` must match the window's `WM_CLASS`, or the window manager
+cannot match the window that appears to the launch that asked for it. A
+`<window>` with no `appId` prop of its own carries the registered id there, as
+long as `registerApplication` has resolved before the window is created; an
+`appId` prop on the window wins.
 
 Then tell the MIME database it changed:
 

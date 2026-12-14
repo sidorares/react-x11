@@ -460,6 +460,12 @@ values are not re-sent):
   `heightInc`, `baseWidth`, `baseHeight`, `minAspect`, `maxAspect`,
   `gravity`.
 - `appId`: `'instance'`, `['instance', 'Class']` or `{instance, class}`.
+  On X11 it is `WM_CLASS`, written before the window is first mapped, so the
+  window manager matches the window to its `.desktop` file's
+  `StartupWMClass` when it frames it; a single string is both halves. A
+  window that leaves it out takes the id
+  [`registerApplication({ appId })`](uri-schemes.md) registered, when the
+  registration has settled before the window is created.
 - `windowType`: `'dialog'`, `'utility'`, `'tooltip'`… or an array of
   fallbacks.
 - `decorations={false}` asks for no titlebar or border.
