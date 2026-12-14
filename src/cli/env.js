@@ -146,6 +146,14 @@ export const ENVIRONMENT = [
           'Setting it also turns click-to-component on.',
       },
       {
+        name: 'REACT_X11_STRICT_MODE',
+        value: '1|0',
+        text:
+          "Run every root under React's StrictMode, where " +
+          'createRoot({ strictMode }) is unset. On under react-x11 dev; 0 ' +
+          '(or dev --no-strict) turns it off.',
+      },
+      {
         name: 'REACT_X11_STRICT_TOKENS',
         value: '1',
         text:

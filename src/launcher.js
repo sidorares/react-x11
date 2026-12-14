@@ -99,6 +99,23 @@ function soleApp() {
 let entry = null;
 
 /**
+ * Every change to the entry, one at a time. Making one is several awaits
+ * long — the bus, the transport, the export — and a change that arrived in
+ * the middle saw no entry: a second set made a second one at the same path,
+ * leaking the first one's bus reference for the life of the process, and a
+ * clear returned having cleared nothing, so a badge whose component
+ * unmounted while it was going up stayed up. StrictMode does exactly that
+ * on every mount — set, clear, set, synchronously — and so do two hooks
+ * mounting together. In order, each change finds the one before it done.
+ */
+let queue = Promise.resolve();
+function serial(change) {
+  const run = queue.then(change, change);
+  queue = run.catch(() => {});
+  return run;
+}
+
+/**
  * What the launcher currently believes, so an `Update` can carry the whole of
  * it. The protocol's dict is a *patch* and every launcher merges it, but
  * sending the full state makes the call idempotent and means a launcher that
@@ -195,7 +212,11 @@ function emit(held) {
  * shown" — the case where clearing something that was already clear must not
  * dial the bus.
  */
-async function withEntry(mutate, { clearing }) {
+function withEntry(mutate, options) {
+  return serial(() => changeEntry(mutate, options));
+}
+
+async function changeEntry(mutate, { clearing }) {
   const appId = currentRegistration()?.appId;
   if (!appId) {
     if (clearing && entry) await releaseEntry();
@@ -320,6 +341,10 @@ export async function setLauncherMenu(items, { app } = {}) {
     return true;
   }
 
+  return serial(() => changeLauncherMenu(items));
+}
+
+async function changeLauncherMenu(items) {
   const appId = currentRegistration()?.appId;
   if (!appId) {
     if (!items && entry) await releaseEntry();
@@ -378,5 +403,5 @@ export const setQuicklist = setLauncherMenu;
 
 /** Test seam, not public: drop the exported entry without emitting. */
 export async function _resetLauncher() {
-  await releaseEntry();
+  await serial(releaseEntry);
 }

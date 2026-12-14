@@ -69,9 +69,9 @@ function find(node, pred) {
   return null;
 }
 
-async function mount(props, appOptions) {
+async function mount(props, appOptions, rootOptions = {}) {
   const app = appWith(appOptions);
-  const root = await createRoot({ app });
+  const root = await createRoot({ app, ...rootOptions });
   const changes = [];
   const render = (more = {}) =>
     root.render(
@@ -244,6 +244,26 @@ test("the keyboard opens the platform's menu, and a select that goes takes it wi
     true,
     'the menu is cancelled on unmount',
   );
+});
+
+test("a select mounted open under StrictMode has the platform's menu up, once", async () => {
+  // The unmount StrictMode plays as it mounts cancels the first request; the
+  // remount asks again, and the cancelled one's late answer is no news of
+  // the one that replaced it.
+  const told = [];
+  const m = await mount(
+    { open: true, onOpenChange: (open) => told.push(open) },
+    { bezels: true },
+    { strictMode: true },
+  );
+  const live = m.app.menus.filter((r) => !r.cancelled);
+  assert.equal(live.length, 1, 'one menu up');
+  m.app.menus.find((r) => r.cancelled)?.answer(null);
+  await settle();
+  assert.deepEqual(told, [], 'the owner said open, and open it is');
+  live[0].answer(null);
+  await settle();
+  assert.deepEqual(told, [false], 'dismissed, which it is told');
 });
 
 test('a backend with no platform menu draws it, whatever the select asks for', async () => {

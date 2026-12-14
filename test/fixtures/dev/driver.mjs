@@ -27,6 +27,8 @@ await runDev(process.argv[2], {
   args: process.argv.slice(3),
   // the bin's --devtools, which the session sets through the environment
   devtools: process.env.DEV_DEVTOOLS === '1',
+  // and its --no-strict
+  strictMode: process.env.DEV_NO_STRICT === '1' ? false : undefined,
   // a tree that renders nothing is said so after this long; the sessions
   // keep it short
   emptyGrace: Number(process.env.DEV_EMPTY_GRACE ?? 150),

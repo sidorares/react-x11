@@ -157,6 +157,10 @@ async function suite() {
     appearance: { reducedMotion: true, contrast: 'high', accent: '#f7821b' },
   });
   await renderX11(<box />, { colorScheme: 'system' });
+  // mounted under StrictMode, as createRoot({ strictMode }) mounts
+  await renderX11(<box />, { strictMode: true });
+  // @ts-expect-error — on or off
+  await renderX11(<box />, { strictMode: 'on' });
   await setAppearance({ reducedMotion: false, accent: null, palette: null });
   const pin: PinnedAppearance = { colorScheme: 'no-preference' };
   await setAppearance(pin);

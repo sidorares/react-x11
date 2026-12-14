@@ -40,6 +40,16 @@
 //    on unless REACT_X11_CLICK_TO_COMPONENT=0 says otherwise. Set here, in
 //    the environment, because that is where the renderer reads it when the
 //    first root is made — and where a toolchain restart inherits it from.
+//  - **It runs the app under StrictMode.** A development tool, so React's
+//    development checks are on: every component renders twice and every
+//    effect is set up, cleaned up and set up again on mount, and DevTools
+//    marks nothing as outside StrictMode. Set on the root rather than as a
+//    `<StrictMode>` around the app, since the component this mounts is the
+//    top of the tree and would stay outside any element of its own — through
+//    REACT_X11_STRICT_MODE, like click-to-component below and for the same
+//    reasons, so a file that mounts its own root is strict too unless it
+//    says `strictMode: false`. `--no-strict`, or REACT_X11_STRICT_MODE=0,
+//    turns it off.
 //  - **It connects to React DevTools** whenever `npx react-devtools` is
 //    running, before or after the app started, the way a browser with the
 //    extension does: on by default where react-devtools-core is installed,
@@ -94,7 +104,8 @@ export class DevError extends Error {
  *
  * `options.args` is what the app sees after its file in `process.argv`, as
  * under `node file.jsx …args`; `options.devtools` opens the React DevTools
- * window (`--devtools`, ./devtools.js). `createRoot`, `log` and
+ * window (`--devtools`, ./devtools.js); `options.strictMode: false` runs it
+ * outside StrictMode (`--no-strict`). `createRoot`, `log` and
  * `openDevTools` are the seams the tests replace: the root is made against
  * their mock app, what this prints is what they read, and no Electron
  * starts.
@@ -103,6 +114,8 @@ export async function runDev(file, options = {}) {
   const {
     args = [],
     devtools = false,
+    // undefined: REACT_X11_STRICT_MODE decides, and on where it is unset
+    strictMode,
     createRoot = null,
     log = (line) => console.error(`react-x11 dev: ${line}`),
     openDevTools = null,
@@ -170,6 +183,9 @@ export async function runDev(file, options = {}) {
   }
 
   process.env.REACT_X11_CLICK_TO_COMPONENT ??= '1';
+  // The flag over the environment: it is the newer word of the two.
+  if (strictMode === undefined) process.env.REACT_X11_STRICT_MODE ??= '1';
+  else process.env.REACT_X11_STRICT_MODE = strictMode ? '1' : '0';
   if (devtools) {
     // ensureToolchain saw to react-devtools-core
     process.env.REACT_X11_DEVTOOLS = '1';

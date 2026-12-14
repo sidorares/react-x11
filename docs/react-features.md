@@ -39,7 +39,7 @@ What differs is anything the DOM used to define for you:
 | `<Suspense>`                                                      | works; [around a `<window>`](#suspense-and-activity) it unmaps it |
 | `<Activity>`                                                      | works; `mode="hidden"` around a `<window>` unmaps it              |
 | Error boundaries                                                  | work — but **where you put one** decides if the window survives   |
-| `<StrictMode>`                                                    | safe; effects are not double-invoked on the first mount           |
+| StrictMode                                                        | [`createRoot({ strictMode: true })`](#strictmode); on under `dev` |
 | `useId`                                                           | works; there is very little here to use it for                    |
 | `createPortal`                                                    | use [`<popup>`](elements.md) instead — see [Portals](#portals)    |
 | `flushSync`                                                       | not exported; you almost certainly do not need it                 |
@@ -333,6 +333,58 @@ reaches a boundary.** (That is true in React DOM too.) react-x11 routes those
 to `onUncaughtError` instead, so they are at least reportable rather than
 silent.
 
+## StrictMode
+
+StrictMode is a **root option**, as react-dom's `unstable_strictMode` is,
+rather than an element you wrap the app in:
+
+```js
+const root = await createRoot({ strictMode: true });
+root.render(<App />);
+```
+
+Every component then renders twice and every effect is set up, cleaned up
+and set up again as it mounts — React's development checks for an impure
+render and a missing cleanup — and React DevTools marks nothing as outside
+StrictMode. The checks exist only in React's development build; under
+`NODE_ENV=production` the option does nothing.
+
+| where                                   | StrictMode |
+| --------------------------------------- | ---------- |
+| `createRoot()`                          | off        |
+| `npx react-x11 dev app.jsx`             | on         |
+| `npx react-x11 dev --no-strict app.jsx` | off        |
+
+What decides it, first answer wins:
+
+1. `createRoot({ strictMode })`, `true` or `false`;
+2. `REACT_X11_STRICT_MODE`: `1` on, `0` off — for a test run or a launcher
+   that should not touch code;
+3. off. `react-x11 dev` sets the variable to `1` unless it is set already,
+   and `--no-strict` sets it to `0`, so under `dev` the flag wins over the
+   variable and a file that mounts its own root follows it too.
+
+Off by default because that is what a React root is everywhere else, and
+on under `dev` because that is the command a developer runs. The same
+option reaches `react-x11/test`'s `render(<App />, { strictMode: true })`.
+
+**Why not `<StrictMode>`.** An element is safe to render and makes what is
+under it strict, but two things stay out of its reach. The component you
+hand to `root.render` is above any element it renders, so it stays
+unchecked and DevTools keeps marking it. And the root's own context
+provider sits above your element: React replays effects only under a newly
+placed fiber that is strict itself, so under a `<StrictMode>` element
+effects are **not** run twice on the first mount — a missing cleanup at
+mount goes unnoticed. The root option has neither gap.
+
+**What it costs here.** A discarded render costs no X11 traffic, so
+rendering twice never makes two windows. An effect that talks to the
+desktop does its work twice on mount: `useTray` creates its item, removes it
+and creates it again; `useBadge` sets, clears and sets; a `<Frame>` starts
+its pane process, asks it to unmount, and starts a second — the first one's
+`onExit` arrives with `expected: true`, so an app that treats every exit as
+the pane going should look at that field. All of it is development-only.
+
 ## Smaller notes
 
 **`useId`** works, but there is little use for it: no element takes an `id`,
@@ -340,11 +392,6 @@ there is no hydration, and labels are associated structurally (`<Checkbox
 label>`, `<Radio>children</Radio>`). If you want a window's real identity,
 that is `useWindowId()`. Avoid putting an `id` prop on `<window>` — unknown
 props there are forwarded to the underlying window as creation attributes.
-
-**`<StrictMode>`** is safe. A discarded render costs no X11 traffic, so
-double-rendering never produces double windows. Be aware that effects are
-**not** double-invoked on the initial mount, so it will not catch a missing
-cleanup at mount the way it does in React DOM.
 
 **`memo` / `useMemo`** save CPU, not bandwidth. Rebuilding a `style` object
 or array every render is free — styles are compared by value, so an
