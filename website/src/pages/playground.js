@@ -80,14 +80,10 @@ export default function Playground() {
         </p>
         <Heading as="h2">Check a shared link before sending it</Heading>
         <p>
-          If Share puts the link in the address bar, copy it from there. Open
-          the full link in a{' '}
-          <a href="https://cloudbrowser.tv/browser-in-browser#browser-profiles">
-            separate browser profile
-          </a>{' '}
-          to see what the recipient gets. The editor loads the snippet and waits
-          for Run. Review the source, run it, and include any clicks or
-          keystrokes the recipient needs to repeat.
+          If Share puts the link in the address bar, copy it from there. Paste
+          the full link into a new tab and check that the editor loads your
+          snippet. Click Run to try it, then include any clicks or keystrokes
+          the recipient needs to repeat.
         </p>
         <div className={styles.perfNote}>
           <strong>This is the slow way to run react-x11.</strong> Everything
