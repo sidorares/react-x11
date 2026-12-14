@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // react-x11's command line, the `bin` of the package:
 //
-//   react-x11 dev [--devtools] <file> [args…]
+//   react-x11 dev [--devtools] [--no-strict] <file> [args…]
 //                                  hot reload with nothing to set up (./dev.js)
 //   react-x11 create <dir>         a new app (./create.js; also what
 //                                  `npm create react-x11` runs)
@@ -16,7 +16,7 @@ import { runCreate } from './create.js';
 import { DevError, runDev } from './dev.js';
 import { formatEnvironment } from './env.js';
 
-const USAGE = `Usage: react-x11 dev [--devtools] <file> [args…]
+const USAGE = `Usage: react-x11 dev [--devtools] [--no-strict] <file> [args…]
        react-x11 create <dir> [--no-install]
        react-x11 help
 
@@ -35,8 +35,12 @@ Commands:
                  source; REACT_X11_CLICK_TO_COMPONENT=0 turns that off.
                  Connects to React DevTools (npx --allow-scripts=electron
                  react-devtools) whenever it runs; REACT_X11_DEVTOOLS=0 turns that off.
+                 Runs the app under React's StrictMode.
   --devtools     With dev: open React DevTools too, unless one is running
                  already, and close it when the app ends.
+  --no-strict    With dev: run the app outside StrictMode — no double
+                 render, no effects set up twice on mount. Same as
+                 REACT_X11_STRICT_MODE=0.
   help           Show this help, then every REACT_X11_* environment
                  variable the renderer reads, with what it does.
 
@@ -88,7 +92,9 @@ async function main([command, ...rest]) {
     process.stdout.write(USAGE);
     return 0;
   }
-  const unknown = own.find((option) => option !== '--devtools');
+  const unknown = own.find(
+    (option) => option !== '--devtools' && option !== '--no-strict',
+  );
   if (unknown !== undefined) {
     process.stderr.write(
       `react-x11 dev: no option ${unknown} — options after the file are ` +
@@ -103,6 +109,7 @@ async function main([command, ...rest]) {
   await runDev(rest[at], {
     args: rest.slice(at + 1),
     devtools: own.includes('--devtools'),
+    strictMode: own.includes('--no-strict') ? false : undefined,
   });
   return undefined;
 }

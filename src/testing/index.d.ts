@@ -98,6 +98,13 @@ export interface RenderX11Options {
    * that compares a logical event coordinate with its device `abs`.
    */
   scale?: 'auto' | number;
+  /**
+   * Mount under React's StrictMode, as `createRoot({ strictMode })` does:
+   * every component renders twice and every effect is set up, cleaned up
+   * and set up again as it mounts. Unset, `REACT_X11_STRICT_MODE` decides,
+   * and off without it — as React Testing Library leaves it.
+   */
+  strictMode?: boolean;
 }
 
 /** One recorded assistive-technology fact, plus its one-line `summary`. */

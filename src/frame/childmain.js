@@ -223,6 +223,8 @@ export async function runFrameChild(transport, options = {}) {
   }
 
   let root;
+  // the window the host was last told is up (see `onReady` below)
+  let reported;
   try {
     root = await createRoot({
       ...(hello.display ? { display: hello.display } : {}),
@@ -285,6 +287,11 @@ export async function runFrameChild(transport, options = {}) {
         }
       },
       onReady: (windowId) => {
+        // Once per window: the effect that reports it runs twice as the
+        // pane mounts under StrictMode, and a second `ready` is a second
+        // `onStarted` in the host for the same pane.
+        if (windowId === reported) return;
+        reported = windowId;
         if (windowId) transport.send({ type: 'ready', windowId });
         else fatal('runtime', new Error('the pane window never realized'));
       },

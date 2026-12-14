@@ -460,7 +460,8 @@ export function Select({
     const chosen = normalized.findIndex((o) => o.value === value);
     const family = menuFamily(flattenStyle(labelStyle).fontFamily);
     setPlatformOpen(true);
-    platformRef.current = app.popUpMenu(
+    let cancel = null;
+    cancel = platformRef.current = app.popUpMenu(
       wnd,
       {
         items: normalized.map((o, i) => ({
@@ -477,6 +478,10 @@ export function Select({
         rtl: node.direction === 'rtl',
       },
       (id) => {
+        // A menu cancelled and replaced — the select went and came back,
+        // which StrictMode does on every mount — answers after its successor
+        // is up, and is no news of it.
+        if (cancel !== null && platformRef.current !== cancel) return;
         platformRef.current = null;
         setPlatformOpen(false);
         const option = id != null ? normalized[id - 1] : null;
@@ -541,8 +546,23 @@ export function Select({
 
   const toggle = () => ask(!expanded);
   const dismiss = () => ask(false);
-  // a menu still down when the select goes is taken with it
-  useEffect(() => () => platformRef.current?.(), []);
+  // A menu still down when the select goes is taken with it, and what the
+  // owner was told goes with the select: the effect above starts over from
+  // nothing if it comes back. That is StrictMode's mount — set up, cleaned
+  // up, set up again — where without it the second pass took `open` as
+  // already acted on and told the owner the menu was down, when it had been
+  // asked for and was not up yet; and the platform's menu, cancelled here,
+  // was never asked for again.
+  useEffect(
+    () => () => {
+      const cancel = platformRef.current;
+      platformRef.current = null;
+      said.current = false;
+      told.current = false;
+      cancel?.();
+    },
+    [],
+  );
 
   // keeps the menu under the trigger for as long as it is open: a scrolled
   // ancestor, the trigger's own layout moving it (a neighbouring field

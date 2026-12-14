@@ -50,9 +50,9 @@ function find(node, pred) {
   return null;
 }
 
-async function mount(props, appOptions) {
+async function mount(props, appOptions, rootOptions = {}) {
   const app = appWith(appOptions);
-  const root = await createRoot({ app });
+  const root = await createRoot({ app, ...rootOptions });
   const told = [];
   const changes = [];
   const render = (more = {}) =>
@@ -201,4 +201,17 @@ test('a select mounted open drops its menu', async () => {
   const m = await mount({ open: true });
   assert.ok(m.drawnMenu(), 'down from the first commit it can be');
   assert.deepEqual(m.told, [], 'which the owner knows');
+});
+
+test('under StrictMode too: the effect run again as it mounts tells the owner nothing', async () => {
+  // Set up, cleaned up and set up again in one step: the second pass used to
+  // take `open` as acted on and tell the owner the menu it had asked for,
+  // and that was not up yet, was down.
+  const m = await mount({ open: true }, undefined, { strictMode: true });
+  assert.ok(m.drawnMenu(), 'down');
+  assert.deepEqual(m.told, []);
+  // and what happens to it afterwards is told as ever
+  await m.rerender({ open: false });
+  assert.equal(m.drawnMenu(), null);
+  assert.deepEqual(m.told, []);
 });

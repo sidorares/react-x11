@@ -1641,6 +1641,12 @@ async function main() {
   // @ts-expect-error — it is on or off, not a moment
   await createRoot({ restoreFocusOnReveal: 'reveal' });
 
+  // StrictMode on the root itself, over REACT_X11_STRICT_MODE
+  const strict = await createRoot({ strictMode: true });
+  await strict.unmount();
+  // @ts-expect-error — on or off, as the variable's 1 and 0 are spelled here
+  await createRoot({ strictMode: 1 });
+
   // the desktop integrations, as a group and one at a time
   const noDesktop = await createRoot({ desktop: false });
   await noDesktop.unmount();

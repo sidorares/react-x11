@@ -117,6 +117,16 @@ loader leaves to the app:
   the project's package manager (from its lockfile, else the one that
   launched `dev`, else npm) and starts again. With no terminal to ask on, it
   prints the command and exits.
+- **It runs the app under React's StrictMode.** Every component renders
+  twice and every effect is set up, cleaned up and set up again as it
+  mounts — the checks that find an impure render and a missing cleanup —
+  and React DevTools marks no component as outside StrictMode. It is set on
+  the root, so the file's own component is strict too, which a
+  `<StrictMode>` it rendered could not make it. `--no-strict`, or
+  `REACT_X11_STRICT_MODE=0`, turns it off; the flag wins over the variable.
+  A file that mounts its own root is strict under `dev` as well, unless it
+  passes `createRoot({ strictMode: false })`
+  ([React features](../react-features.md#strictmode)).
 - **It connects to [React DevTools](#react-devtools)** whenever
   React DevTools is running, started before the app or after it —
   wherever `react-devtools-core` is installed. Where it is not, and a
@@ -204,9 +214,10 @@ does not come back until the app has rendered something and then nothing
 again.
 
 In React DevTools, every tree sits in `ReactX11App.Provider`: the renderer's
-own context, which `useApp()` reads. The ⚠ beside it means the tree is not
-in `<StrictMode>`, which `dev` does not add (see
-[React features](../react-features.md)).
+own context, which `useApp()` reads. Under `dev` nothing in it carries
+DevTools' "not running in StrictMode" ⚠; with `--no-strict`, or in an app
+of your own that leaves `strictMode` off, everything does (see
+[React features](../react-features.md#strictmode)).
 
 Stack lines point at the source's own lines (`dev` turns source maps on).
 Arguments after the file are the app's: `react-x11 dev app.jsx --size large`

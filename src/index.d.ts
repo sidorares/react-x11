@@ -498,6 +498,20 @@ export interface RootOptions {
    */
   restoreFocusOnReveal?: boolean;
   /**
+   * Run the tree under React's StrictMode, set on the root itself
+   * (docs/react-features.md, "StrictMode"): every component renders twice,
+   * and every effect is set up, cleaned up and set up again as it mounts —
+   * the app's top component included, which a `<StrictMode>` element it
+   * renders could not reach. The checks exist only in React's development
+   * build; in production the flag does nothing.
+   *
+   * Unset, `REACT_X11_STRICT_MODE=1` turns it on and `0` off; with neither
+   * it is off, which is React's own default for a root. `react-x11 dev` sets
+   * the variable to `1` unless it is set already or `--no-strict` is given.
+   * An explicit value here wins over all of that.
+   */
+  strictMode?: boolean;
+  /**
    * Whether this process talks to the desktop over D-Bus. On by default, and
    * `false` turns off all three things react-x11 starts for you (#417,
    * docs/desktop.md):

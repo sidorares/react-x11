@@ -103,6 +103,7 @@ function devSession(files, entry = 'app.jsx', args = [], env = {}) {
       ...process.env,
       REACT_X11_CLICK_TO_COMPONENT: undefined,
       REACT_X11_DEVTOOLS: undefined,
+      REACT_X11_STRICT_MODE: undefined,
       REACT_X11_DEVTOOLS_PORT: NO_DEVTOOLS,
       REACT_X11_DEVTOOLS_STATE: join(
         tmpdir(),
@@ -566,6 +567,50 @@ test(
 );
 
 test(
+  'the app runs under StrictMode, its own top component included; REACT_X11_STRICT_MODE=0 and --no-strict turn it off',
+  { skip },
+  async () => {
+    // An effect StrictMode sets up, cleans up and sets up again as it
+    // mounts — in the component dev mounts, which no <StrictMode> of the
+    // file's own could reach.
+    const app = `import React from 'react';
+export default function App() {
+  React.useEffect(() => {
+    console.log('EFFECT up');
+    return () => console.log('EFFECT down');
+  }, []);
+  return <window title="mine"><box style={{ width: 60, height: 24 }} /></window>;
+}
+`;
+    const effects = async (env) => {
+      const s = devSession({ 'app.jsx': app }, 'app.jsx', [], env);
+      try {
+        await s.next(/READY/, 'the mount');
+        await s.next(/WINDOWS \["mine"\]/, 'the window');
+        return s.stdout.match(/EFFECT \w+/g);
+      } finally {
+        s.stop();
+      }
+    };
+    assert.deepStrictEqual(
+      await effects({}),
+      ['EFFECT up', 'EFFECT down', 'EFFECT up'],
+      'on by default',
+    );
+    assert.deepStrictEqual(
+      await effects({ REACT_X11_STRICT_MODE: '0' }),
+      ['EFFECT up'],
+      'off by the variable',
+    );
+    assert.deepStrictEqual(
+      await effects({ REACT_X11_STRICT_MODE: '1', DEV_NO_STRICT: '1' }),
+      ['EFFECT up'],
+      'and by the flag, over the variable',
+    );
+  },
+);
+
+test(
   'REACT_X11_CLICK_TO_COMPONENT=0 and REACT_X11_DEVTOOLS=0 turn the two off, an editor named or not',
   { skip },
   async () => {
@@ -689,7 +734,10 @@ function cli(args, { cwd = repo, env = {} } = {}) {
 test('the bin: usage, version and the arguments it refuses', () => {
   const bare = cli([]);
   assert.strictEqual(bare.status, 2);
-  assert.match(bare.stderr, /^Usage: react-x11 dev \[--devtools\] <file>/);
+  assert.match(
+    bare.stderr,
+    /^Usage: react-x11 dev \[--devtools\] \[--no-strict\] <file>/,
+  );
 
   const help = cli(['dev', '--help']);
   assert.strictEqual(help.status, 0);
@@ -705,7 +753,7 @@ test('the bin: usage, version and the arguments it refuses', () => {
   assert.strictEqual(noFile.status, 2);
   assert.match(noFile.stderr, /which file\?/);
 
-  const option = cli(['dev', '--devtools', '--port', 'app.jsx']);
+  const option = cli(['dev', '--devtools', '--no-strict', '--port', 'app.jsx']);
   assert.strictEqual(option.status, 2);
   assert.match(
     option.stderr,

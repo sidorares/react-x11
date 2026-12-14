@@ -25,7 +25,7 @@ import {
   setQuicklist,
   setUrgent,
 } from '../src/launcher.js';
-import { sessionBus } from '../src/bus.js';
+import { busRefs, sessionBus } from '../src/bus.js';
 import { transportAvailable, until, withBus } from './helpers/with-bus.js';
 
 const haveTransport = await transportAvailable();
@@ -254,6 +254,60 @@ describe('the LauncherEntry rung', { ...needsBroker }, () => {
         await _resetLauncher();
       } finally {
         client.close();
+        await launcher.stop();
+      }
+    });
+  });
+
+  test('changes that overlap the entry going up land in order, on one entry (StrictMode’s set, clear, set)', async () => {
+    await withBus(async (address) => {
+      const appUri = launcherAppUri(APP_ID);
+      const launcher = await fakeLauncher(address, appUri);
+      try {
+        const reg = await registerApplication({ appId: APP_ID });
+        const refs = busRefs('session');
+
+        // A mounting useBadge under StrictMode: its effect set up, cleaned
+        // up and set up again in one synchronous step, before the first
+        // change has found the bus. The clear used to see no entry and do
+        // nothing, and the second set made a second entry at the same path.
+        await Promise.all([setBadge(4), setBadge(null), setBadge(4)]);
+        await until(() => launcher.seen.length >= 3, 'all three Updates');
+        assert.deepEqual(
+          launcher.seen.map(([, props]) => plain(props)['count-visible']),
+          [true, false, true],
+          'told in the order they were asked',
+        );
+        assert.equal(Number(plain(launcher.seen.at(-1)[1]).count), 4);
+        assert.equal(busRefs('session'), refs + 1, 'one entry holds the bus');
+
+        // The menu's half: the clear between the two sets is not lost, and
+        // the second set exports one menu rather than a second over it.
+        let seen = launcher.seen.length;
+        await Promise.all([
+          setLauncherMenu([{ label: 'New Window' }]),
+          setLauncherMenu(null),
+          setLauncherMenu([{ label: 'New Window' }]),
+        ]);
+        await until(() => launcher.seen.length >= seen + 3, 'the menu Updates');
+        assert.deepEqual(
+          launcher.seen
+            .slice(seen)
+            .map(([, props]) => 'quicklist' in plain(props)),
+          [true, false, true],
+        );
+        assert.ok(
+          String(plain(launcher.seen.at(-1)[1]).quicklist).endsWith('/Menu'),
+        );
+
+        // and a component unmounting while its badge is going up takes it down
+        seen = launcher.seen.length;
+        await Promise.all([setLauncherMenu(null), setBadge(2), setBadge(null)]);
+        await until(() => launcher.seen.length >= seen + 3, 'the last Updates');
+        assert.equal(plain(launcher.seen.at(-1)[1])['count-visible'], false);
+        assert.equal(busRefs('session'), refs, 'and the entry let the bus go');
+        await reg.release();
+      } finally {
         await launcher.stop();
       }
     });

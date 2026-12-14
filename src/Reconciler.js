@@ -818,6 +818,40 @@ function watchConnection(app, onDisconnect, deliberate) {
 }
 
 /**
+ * Whether a root runs under StrictMode (docs/react-features.md,
+ * "StrictMode"): the `strictMode` option, then `REACT_X11_STRICT_MODE`, then
+ * off.
+ *
+ * Off by default because that is what a React root is everywhere else —
+ * react-dom's `createRoot` is strict only under `<StrictMode>` or its
+ * `unstable_strictMode` — and because the checks are a development tool:
+ * `react-x11 dev` turns them on for the app it mounts (src/cli/dev.js), and
+ * a root of your own opts in. The checks themselves only exist in React's
+ * development build, so a root left strict in production pays nothing.
+ *
+ * Set on the root rather than rendered as a `<StrictMode>` element, for two
+ * reasons an element cannot meet: the component a file hands to `root.render`
+ * sits above any element it renders, so it alone would stay unchecked; and
+ * the root's own provider is placed above the element, which React reads as
+ * a non-strict parent — so an element wrapped around the app never has its
+ * effects double-invoked on the first mount, which is the check that finds a
+ * missing cleanup.
+ */
+function resolveStrictMode(option) {
+  if (option !== undefined) {
+    if (typeof option !== 'boolean') {
+      throw new TypeError(
+        `react-x11: createRoot({ strictMode }) takes true or false, not ` +
+          `${typeof option === 'string' ? `'${option}'` : String(option)}.`,
+      );
+    }
+    return option;
+  }
+  const env = process.env.REACT_X11_STRICT_MODE;
+  return Boolean(env) && env !== '0';
+}
+
+/**
  * The entry point:
  *
  *   const root = await createRoot();                 // connects via $DISPLAY
@@ -833,6 +867,10 @@ function watchConnection(app, onDisconnect, deliberate) {
  *
  * `display`, `fontSource`, `glxVisual` and `onXError` go straight to ntk.
  * Anything else ntk understands, build the client yourself and pass `app`.
+ *
+ * `strictMode: true` runs the tree under React's StrictMode, root and all;
+ * `REACT_X11_STRICT_MODE=1` does the same where the option is unset, and
+ * `react-x11 dev` sets that variable for you (`resolveStrictMode`).
  *
  * `desktop: false` turns off the three things this turns on for you that talk
  * to the session bus — the appearance ladder, the accessibility bridge and
@@ -860,6 +898,7 @@ export async function createRoot(options = {}) {
     );
   }
   const { app: borrowed, onDisconnect, ...rest } = options;
+  const strictMode = resolveStrictMode(rest.strictMode);
   const owned = borrowed === undefined;
   // Which display system this root speaks — resolved before anything runs,
   // because the desktop-integration default below depends on it. A borrowed
@@ -977,7 +1016,10 @@ export async function createRoot(options = {}) {
     app,
     ConcurrentRoot,
     null,
-    false,
+    // isStrictMode: the root fiber itself is strict, so every component —
+    // the app's top one included, which sits above any <StrictMode> it could
+    // render — runs StrictMode's checks, and DevTools marks none of them.
+    strictMode,
     null,
     '',
     rest.onUncaughtError ?? DEFAULT_ERROR_HANDLERS.onUncaughtError,
