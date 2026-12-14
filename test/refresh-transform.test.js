@@ -7,6 +7,8 @@ import * as nodeModule from 'node:module';
 import {
   createTransformer,
   hotIgnoreFor,
+  KNOWN_DEFAULTS,
+  namespaceNameFor,
   registerRefresh,
 } from '../src/refresh/loader.js';
 
@@ -193,6 +195,90 @@ describe('enforced constraint: no named-import calls at module top level', () =>
         assert.match(err.message, /ctx\.jsx/, 'the module is named');
         return true;
       },
+    );
+  });
+
+  // The fix the message offers has to work for the module the import is
+  // from: react-x11's default export is `{ createRoot }`, so the advice to
+  // call `ReactX11.registerApplication` through it sent the developer from
+  // this error to an undefined one.
+  const adviceFor = async (source) => {
+    const t = await createTransformer();
+    try {
+      t.transform(source, '/tmp/advice.tsx');
+    } catch (err) {
+      return err;
+    }
+    assert.fail('the transform should have refused the call');
+  };
+
+  test('react-x11: a name its default lacks is advised through a namespace import', async () => {
+    const err = await adviceFor(
+      `import { registerApplication } from 'react-x11';\nawait registerApplication({ appId: 'com.example.X' });`,
+    );
+    assert.match(
+      err.message,
+      /through a namespace import instead \(`import \* as ReactX11 from 'react-x11'`, then `ReactX11\.registerApplication\(\.\.\.\)`\)/,
+    );
+    assert.doesNotMatch(err.message, /default import/);
+    assert.match(err.message, /inside a component, an effect or a function/);
+    assert.deepStrictEqual(
+      err.loc,
+      { line: 2, column: 6 },
+      'where the call is, for a host to draw its own excerpt',
+    );
+  });
+
+  test('react-x11: createRoot, which its default has, keeps the default-import route', async () => {
+    const err = await adviceFor(
+      `import ReactX11, { createRoot } from 'react-x11';\nawait createRoot();`,
+    );
+    assert.match(
+      err.message,
+      /through the default import instead \(`ReactX11\.createRoot\(\.\.\.\)`, not `createRoot\(\.\.\.\)`\)/,
+    );
+  });
+
+  test('a module whose default is unknown is advised through its namespace import, by the name the file gives it', async () => {
+    const fresh = await adviceFor(
+      `import { createStore } from './stores/app-store.js';\nexport const store = createStore();`,
+    );
+    assert.match(
+      fresh.message,
+      /`import \* as AppStore from '\.\/stores\/app-store\.js'`, then `AppStore\.createStore\(\.\.\.\)`/,
+    );
+    assert.doesNotMatch(fresh.message, /default import/);
+
+    const named = await adviceFor(
+      `import * as S from 'zustand';\nimport { create as make } from 'zustand';\nexport const later = () => S.create();\nexport const s = make();`,
+    );
+    assert.match(
+      named.message,
+      /`make` is a named import.*through the namespace import instead \(`S\.create\(\.\.\.\)`, not `make\(\.\.\.\)`\)/s,
+    );
+  });
+
+  test('namespace names: a specifier becomes an identifier', () => {
+    assert.strictEqual(namespaceNameFor('react-x11'), 'ReactX11');
+    assert.strictEqual(namespaceNameFor('@react-x11/components'), 'Components');
+    assert.strictEqual(namespaceNameFor('./store.js'), 'Store');
+    assert.strictEqual(namespaceNameFor('../lib/'), 'Lib');
+    assert.strictEqual(namespaceNameFor('./3d.mjs'), 'Module3d');
+  });
+
+  test("the loader's idea of react-x11's default is the default src/index.js exports", async () => {
+    const { default: ReactX11 } = await import('../src/index.js');
+    assert.deepStrictEqual(
+      [...KNOWN_DEFAULTS.get('react-x11')].sort(),
+      Object.keys(ReactX11).sort(),
+    );
+  });
+
+  test('a call through a namespace import is fine', async () => {
+    const t = await createTransformer();
+    t.transform(
+      `import * as ReactX11 from 'react-x11';\nawait ReactX11.registerApplication({ appId: 'com.example.X' });`,
+      '/tmp/ns.jsx',
     );
   });
 
