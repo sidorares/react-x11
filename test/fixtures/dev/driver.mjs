@@ -71,11 +71,20 @@ console.log('READY');
 
 // The top-level windows by title, printed whenever they change: an error
 // window comes and goes with no render of the app's to report it.
+// And, ahead of them, which window each one is transient for, by title.
 let windows = null;
+let owners = null;
 setInterval(() => {
-  const now = JSON.stringify(
-    ((app ?? globalThis.devApp)?._rootChildren ?? []).map((w) => w.props.title),
+  const tops = (app ?? globalThis.devApp)?._rootChildren ?? [];
+  const titleOf = (id) =>
+    tops.find((w) => w.window?.id === id)?.props.title ?? id;
+  const owned = JSON.stringify(
+    tops
+      .filter((w) => w.window?.transientFor != null)
+      .map((w) => [w.props.title, titleOf(w.window.transientFor)]),
   );
+  if (owned !== owners) console.log(`OWNERS ${(owners = owned)}`);
+  const now = JSON.stringify(tops.map((w) => w.props.title));
   if (now !== windows) console.log(`WINDOWS ${(windows = now)}`);
 }, 20);
 

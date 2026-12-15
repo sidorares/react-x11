@@ -375,6 +375,7 @@ export async function runDev(file, options = {}) {
       failure
         ? React.createElement(ErrorWindow, {
             failure,
+            owner: appWindow(),
             title: `${basename(failure.filename ?? path)} — error`,
             // Beside a running app it is a second window, whose closing is
             // ours to answer: it goes until the next error. Standing in for
@@ -410,6 +411,24 @@ export async function runDev(file, options = {}) {
   // whose source says what it returns now.
   const currentApp = () =>
     RefreshRuntime.getFamilyByType?.(App)?.current ?? App;
+
+  // The app's window a window of dev's belongs to: the one with the keyboard,
+  // or else the first — the dev window holding a tree that has none of its
+  // own counts. None while a render error has the app down.
+  const appWindow = () => {
+    const windows = (root?.app?._rootChildren ?? []).filter((node) => {
+      if (!node.isWindow || node.isPopup || !node.window || node.destroyed) {
+        return false;
+      }
+      const owner = devOwner(node);
+      return owner === null || owner === DEV_WINDOW_KEY;
+    });
+    return (
+      windows.find((node) => node.events?.windowFocused === true) ??
+      windows[0] ??
+      null
+    );
+  };
 
   // Whether anything of the app's is on screen: a root child that is not
   // one of dev's windows, or the dev window with something in it.

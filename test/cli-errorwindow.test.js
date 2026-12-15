@@ -585,3 +585,74 @@ test("an app's frame above React's work loop wins over one below it, which only 
     );
   });
 });
+
+test("beside the app's window, the error window is its dialog and takes no focus as it maps", async () => {
+  const app = createMockApp();
+  const root = await createRoot({ app, desktop: false });
+  const failure = {
+    kind: 'compile',
+    error: new SyntaxError('Unexpected token'),
+    filename: '/tmp/Counter.tsx',
+  };
+  const appWindow = h('window', { key: 'app', title: 'app', width: 200 });
+  root.render(h(React.Fragment, null, appWindow));
+  const owner = app._rootChildren[0];
+  root.render(
+    h(
+      React.Fragment,
+      null,
+      appWindow,
+      h(ErrorWindow, {
+        key: 'error',
+        failure,
+        title: 'Counter.tsx — error',
+        owner,
+      }),
+    ),
+  );
+  const wnd = app.windows[1];
+  const names = () => wnd.calls.map(([name, ...args]) => [name, ...args]);
+  // created hidden, until the property that says "do not focus" is out
+  assert.ok(!names().some(([name]) => name === 'map'), 'not mapped yet');
+  assert.strictEqual(wnd.attributes.windowType, 'dialog');
+  assert.deepStrictEqual(wnd.transientFor, owner.window.id);
+  const states = names()
+    .filter(([name, , action]) => name === 'setWmState' && action === 'add')
+    .map(([, state]) => state);
+  assert.deepStrictEqual(states.sort(), ['skip_pager', 'skip_taskbar']);
+  await new Promise((resolve) => setImmediate(resolve));
+  const userTime = names().findIndex(
+    ([name, prop, value]) =>
+      name === 'setProperty' &&
+      prop === '_NET_WM_USER_TIME' &&
+      value.length === 1 &&
+      value[0] === 0,
+  );
+  const map = names().findIndex(([name]) => name === 'map');
+  assert.ok(userTime !== -1 && map > userTime, JSON.stringify(names()));
+  await root.unmount();
+});
+
+test('with no window of the app to belong to, the error window stands alone', async () => {
+  const app = createMockApp();
+  const root = await createRoot({ app, desktop: false });
+  root.render(
+    h(ErrorWindow, {
+      failure: { kind: 'render', error: new Error('boom') },
+      title: 'app.jsx — error',
+    }),
+  );
+  const [wnd] = app.windows;
+  assert.strictEqual(wnd.attributes.windowType, undefined);
+  assert.strictEqual(wnd.transientFor, undefined);
+  assert.ok(
+    wnd.calls.some(([name]) => name === 'map'),
+    'mapped at once',
+  );
+  assert.ok(
+    !wnd.calls.some(
+      ([name, prop]) => name === 'setProperty' && prop === '_NET_WM_USER_TIME',
+    ),
+  );
+  await root.unmount();
+});

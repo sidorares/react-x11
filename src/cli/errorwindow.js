@@ -514,17 +514,76 @@ export function CodeBlock({ source }) {
 }
 
 /**
+ * What makes a window of dev's belong to the app's `owner` window rather than
+ * stand beside it, and appear without taking the keyboard from the editor the
+ * developer just saved in. Nothing, with no owner.
+ *
+ *  - **`transientFor`**: the window manager keeps it above its owner, places
+ *    it over it rather than wherever a new window goes, and minimizes it
+ *    with it.
+ *  - **`windowType: 'dialog'`**, not `'utility'`: a transient dialog is what
+ *    window managers centre over its owner (mutter's placement does so only
+ *    for dialogs), and the error is a message about the app, which is what a
+ *    dialog is; a utility window is a palette that lives beside a window.
+ *  - **`skip_taskbar` and `skip_pager`**: no dock or taskbar entry and no
+ *    Alt+Tab stop of its own, since it is part of the app's window.
+ *  - **`_NET_WM_USER_TIME` 0**, which EWMH defines as "do not focus this
+ *    window when it is mapped". It has to be on the window before the map —
+ *    the window manager decides on the map — and the write waits on its atom,
+ *    so the window is created hidden and shown once the write is out. Not the
+ *    WM_HINTS input model, which would refuse the keyboard for good: a click
+ *    still focuses the window, and a click on a line still opens it. On a
+ *    backend with no window properties the window shows at once.
+ *
+ * Not focused also means not raised above the focused window, so a window
+ * manager may slide it under the editor where the two overlap: the owner, not
+ * the editor, is what it stays above.
+ */
+function useOwnedWindow(owner) {
+  const [shown, setShown] = React.useState(owner == null);
+  const held = React.useCallback(
+    (wnd) => {
+      if (!wnd || shown) return;
+      const show = () => setShown(true);
+      if (typeof wnd.setProperty !== 'function') {
+        show();
+        return;
+      }
+      wnd
+        .setProperty('_NET_WM_USER_TIME', [0], { type: 'CARDINAL', format: 32 })
+        .then(show, show);
+    },
+    [shown],
+  );
+  if (owner == null) return null;
+  return {
+    transientFor: owner,
+    windowType: 'dialog',
+    states: ['skip_taskbar', 'skip_pager'],
+    hidden: !shown,
+    ref: held,
+  };
+}
+
+/**
  * The window itself. `onCloseRequest` is the host's to give: without one,
  * closing the only window there is ends the app, as closing an app's primary
  * window does. `openSource` opens `{ file, line, column }`: the editor by
  * default (src/editor.js), anything else for a host or a test.
+ *
+ * `owner` is the app's window, when it has one to belong to — a save that did
+ * not compile, beside an app still running — and null when this window stands
+ * alone (a render error took the app's windows down). With an owner it is
+ * that window's dialog (`ownedWindowProps`).
  */
 export function ErrorWindow({
   failure,
   title,
   onCloseRequest,
+  owner = null,
   openSource = openInEditor,
 }) {
+  const owned = useOwnedWindow(owner);
   const info = describeError(failure);
   const muted = { color: '$textMuted', fontSize: 12 };
   const editor = editorName();
@@ -657,7 +716,7 @@ export function ErrorWindow({
 
   return h(
     'window',
-    { title, width: 760, minHeight: 240, onCloseRequest },
+    { title, width: 760, minHeight: 240, onCloseRequest, ...owned },
     h(
       'box',
       {

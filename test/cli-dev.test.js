@@ -296,6 +296,15 @@ test(
       await s.next(/DEV thrown rendering App\. Fix it and save/);
       // the app's tree is down, and the error window stands in for it
       await s.next(WINDOWS(ERROR_WINDOW), 'the error window alone');
+      // with no window of the app's left to belong to, it stands alone
+      assert.ok(
+        s.stdout
+          .trimEnd()
+          .split('\n')
+          .filter((l) => l.startsWith('OWNERS '))
+          .at(-1) === 'OWNERS []',
+        s.stdout,
+      );
       assert.match(s.stderr, /Error: boom/);
 
       await s.write('app.jsx', component({ version: 'v3' }));
@@ -453,6 +462,13 @@ test(
       await s.next(
         WINDOWS(APP_WINDOW, ERROR_WINDOW),
         'the error window beside the app',
+      );
+      // and it is the app's window's dialog (test/cli-errorwindow.test.js)
+      assert.ok(
+        s.stdout.includes(
+          `OWNERS ${JSON.stringify([[ERROR_WINDOW, APP_WINDOW]])}\n`,
+        ),
+        s.stdout,
       );
       // The terminal gets where and what, and babel's frame — not the
       // parser's stack and the error's fields, which the window has no use

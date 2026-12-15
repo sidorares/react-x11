@@ -169,7 +169,13 @@ loader leaves to the app:
   the app again.
 - **A save that does not compile** opens the same window beside the app,
   which keeps running the module's last version with its state; it closes
-  once the file compiles, or when you close it. The terminal gets one line
+  once the file compiles, or when you close it. It is the app window's
+  dialog — the focused one's, else the first's, `dev`'s own window included
+  when the file renders none — so the window manager keeps it above that
+  window and places it over it, and it has no taskbar or Alt+Tab entry of
+  its own. It does not take the keyboard as it appears, so typing carries
+  on in the editor you saved from; a click on it still works. A render
+  error's window has no app window left to belong to, and stands alone. The terminal gets one line
   and the compiler's code frame —
   `react-x11 dev: Counter.tsx:15:73 SyntaxError: Unexpected token, expected ","`
   — rather than the compiler's stack; `REACT_X11_DEBUG_COMPILE=1` prints
