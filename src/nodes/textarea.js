@@ -614,6 +614,24 @@ export class TextAreaNode extends TextInputNode {
     const originX = this._blockX(layout, content);
     const originY = content.y - this._scrollY;
 
+    // The highlights first, so the selection band — translucent, and the
+    // user's — is drawn over them (fieldhighlights.js). Culled to the lines
+    // on screen and sent as one request each, as the selection is below.
+    const highlighted = isEmpty ? [] : this._highlightBands(layout);
+    for (const { range, bands } of highlighted) {
+      if (!range.backgroundColor) continue;
+      const bottom = this._scrollY + content.height;
+      const rects = [];
+      for (const band of bands) {
+        if (band.y > bottom) break;
+        if (band.y + band.height < this._scrollY) continue;
+        rects.push(originX + band.x, originY + band.y, band.width, band.height);
+      }
+      if (!rects.length) continue;
+      ctx.fillStyle = range.backgroundColor;
+      ctx.fillRects(rects);
+    }
+
     const [a, b] = this._selection();
     if (this._showsSelection() && a !== b && !isEmpty) {
       // A **translucent** accent rather than an opaque light blue. The ink
@@ -655,21 +673,37 @@ export class TextAreaNode extends TextInputNode {
       shown,
       content,
     );
-    if (cut === null) {
-      shown.draw(
-        ctx,
-        isEmpty ? this._blockX(shown, content) : originX,
-        originY,
-      );
-    } else {
-      const ink = this._wrappedLayout(
+    // the ink, its text, and where it goes
+    let ink = shown;
+    let inkText = this._displayValue();
+    let inkX = isEmpty ? this._blockX(shown, content) : originX;
+    if (cut !== null) {
+      ink = this._wrappedLayout(
         cut,
         isEmpty
           ? (this.props.placeholderColor ?? this.theme.textMuted)
           : this.resolvedTextStyle().color,
       );
+      inkText = cut;
       // placed against the start edge the lines it was cut from were
-      ink.draw(ctx, this._blockX(ink, content, true), originY);
+      inkX = this._blockX(ink, content, true);
+    }
+    if (highlighted.length === 0) ink.draw(ctx, inkX, originY);
+    else {
+      const s = this.resolvedTextStyle();
+      const options = this._wrappedOptions();
+      const key = `${options.maxWidth}|${inkText}|${s.family}|${s.size}|${s.weight}|${s.style}|${options.direction}|${options.align}|${options.lineHeight}|${s.letterSpacing}|${JSON.stringify(s.features ?? null)}`;
+      this._drawHighlightedInk(ctx, ink, inkX, originY, {
+        highlighted,
+        geometry: layout,
+        gx: originX,
+        gy: originY,
+        clip: content,
+        inkIn: (color) =>
+          this._recoloredInk(`${color}|${key}`, () =>
+            this.app.fonts.layout([{ text: inkText, ...s, color }], s, options),
+          ),
+      });
     }
     this._paintPreedit(ctx, originX, originY, this.resolvedTextStyle());
 

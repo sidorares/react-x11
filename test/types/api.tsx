@@ -175,6 +175,7 @@ import type {
   Rect,
   CompositionEvent,
   DismissEvent,
+  FieldHighlight,
   KeyboardEvent,
   MouseEvent,
   NtkWindow,
@@ -656,6 +657,20 @@ function Elements() {
         }}
       />
       <textarea rows={4} defaultValue="multi" />
+      {/* ranges of the value painted besides the selection, in UTF-16 units */}
+      <textinput
+        defaultValue="find me"
+        highlights={[
+          { start: 0, end: 4, backgroundColor: '#ffe08a' },
+          { start: 5, end: 7, color: '#c00000' },
+        ]}
+      />
+      <textarea
+        defaultValue="multi"
+        highlights={[] as readonly FieldHighlight[]}
+      />
+      {/* @ts-expect-error — the fill is `backgroundColor`, as in a style */}
+      <textinput highlights={[{ start: 0, end: 1, background: '#ff0' }]} />
       <image src="./logo.png" style={{ width: 32, height: 32 }} />
       {/* a WHATWG URL matches FileUrl structurally — these declarations use
           only ES lib types, so the global URL cannot be named here */}

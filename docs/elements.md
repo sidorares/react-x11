@@ -1295,6 +1295,7 @@ kerning, shaping and trailing whitespace.
 | `placeholder`, `placeholderColor` | shown when empty                                                                               |
 | `maxLength`                       | code-point limit                                                                               |
 | `selectionColor`, `caretColor`    | selection/caret paint                                                                          |
+| `highlights`                      | ranges painted besides the selection ([below](#highlights))                                    |
 | `inputMode`                       | IME hint: `numeric`, `decimal`, `tel`, `email`, `url` ([events.md](events.md#input-methods))   |
 | text style props                  | as `<text>`                                                                                    |
 
@@ -1452,6 +1453,50 @@ field.setSelectionRange(a + emoji.length, a + emoji.length);
   would otherwise replace it every time it was tabbed into.
 
 `<textarea>` has the same, across its lines.
+
+### Highlights
+
+`highlights` paints ranges of the value with a background and a text colour
+of their own, besides the selection: the matches of a find-in-field, the
+words a checker flags, or what `@react-x11/components`' `<Html>` draws for a
+page's `CSS.highlights` over a form field
+(`::highlight(name) { background-color; color }`).
+
+```jsx
+<textinput
+  value={text}
+  onChange={(ev) => setText(ev.value)}
+  highlights={matches.map(([start, end]) => ({
+    start,
+    end,
+    backgroundColor: '#ffe08a',
+  }))}
+/>
+```
+
+| on each range     |                                                                  |
+| ----------------- | ---------------------------------------------------------------- |
+| `start`, `end`    | `[start, end)` in UTF-16 code units of `value`                   |
+| `backgroundColor` | fills the bands `textRangeRects` reports — the selection's shape |
+| `color`           | the glyphs' colour inside the range                              |
+
+- **Offsets are UTF-16 code units**, as the selection API's are, and one
+  inside a surrogate pair is the character's start. An empty or reversed
+  range draws nothing, and one past the value is cut at its end.
+- **Array order is paint order**: a later range is drawn over an earlier
+  one, and every range under the selection, which stays the user's.
+- **`color` does not move a glyph.** The text is not split into runs; the
+  range's stretch of the field is drawn from the same text laid out in the
+  range's colour, and the rest from the field's own, so a recoloured glyph
+  leaves no edge of the old colour around it. A range with only a
+  `backgroundColor` costs one fill and no extra text drawing.
+- **It is paint, not layout.** A change repaints the field alone; a new
+  array holding the same ranges is no change at all, so a list built in
+  render costs nothing on a commit that did not move it. The ranges scroll
+  with the field's text, and nothing is drawn outside its box.
+
+`<textarea>` takes the same, across its lines. Every backend draws both
+halves.
 
 ### Undo
 

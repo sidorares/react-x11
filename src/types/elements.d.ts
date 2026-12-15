@@ -740,6 +740,22 @@ export interface TextProps extends DrawnProps<DrawnNode> {
   children?: ReactNode;
 }
 
+/**
+ * One range of a field's `highlights`: `[start, end)` in **UTF-16 code
+ * units** of the value, as `selectionStart` and `setSelectionRange` are, an
+ * offset inside a surrogate pair taken to the character's start. An empty
+ * or reversed range draws nothing.
+ */
+export interface FieldHighlight {
+  start: number;
+  end: number;
+  /** Fills the bands `textRangeRects` reports for the range — the
+   * selection's geometry. */
+  backgroundColor?: Color;
+  /** The glyphs' colour inside the range, as CSS's `::highlight() { color }`. */
+  color?: Color;
+}
+
 export interface TextInputProps extends DrawnProps<TextInputNode> {
   /** Controlled mode: the display follows the prop. */
   value?: string;
@@ -769,6 +785,15 @@ export interface TextInputProps extends DrawnProps<TextInputNode> {
   maxLength?: number;
   selectionColor?: Color;
   caretColor?: Color;
+  /**
+   * Ranges of the value drawn with a background and a text colour of their
+   * own, besides the selection — a find-in-field's matches, a page's
+   * `CSS.highlights` over a form field. Drawn in array order, a later range
+   * over an earlier one, and all of them under the selection. A change
+   * repaints the field alone, and a new array holding the same ranges is no
+   * change.
+   */
+  highlights?: readonly FieldHighlight[];
   /**
    * `false` turns off the built-in right-click edit menu (Undo/Redo, Cut,
    * Copy, Paste, Select All). `onContextMenu` still fires, so this is how
