@@ -4,7 +4,7 @@
 // DevTools reads for its "not running in StrictMode" mark — and the library's
 // own effects through the set up, clean up, set up again it plays on mount.
 // `react-x11 dev`'s half, on by default and `--no-strict`, is in
-// test/cli-dev.test.js; Select's and the launcher's are beside their own
+// test/cli-dev-options.test.js; Select's and the launcher's are beside their own
 // tests.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';

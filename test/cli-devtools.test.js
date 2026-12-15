@@ -1,7 +1,7 @@
 // `react-x11 dev --devtools` (src/cli/devtools.js): which command opens the
 // DevTools window, when it is not opened, and what a failure says. Nothing
-// here starts Electron — `launch` is the seam, and test/cli-dev.test.js runs
-// the real thing against a DevTools that is already listening.
+// here starts Electron — `launch` is the seam, and test/cli-dev-options.test.js
+// runs the real thing against a DevTools that is already listening.
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { EventEmitter } from 'node:events';
