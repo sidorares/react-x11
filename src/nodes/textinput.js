@@ -32,6 +32,7 @@ import { TextInputHistory } from './edithistory.js';
 import { openEditMenu, editMenuOpen } from './editmenupopup.js';
 import { installMethods } from './install.js';
 import { TextInputSelection } from './fieldselection.js';
+import { FieldHighlights } from './fieldhighlights.js';
 import { Node } from './node.js';
 import { TextInputPreedit } from './preedit.js';
 import { cutLine, overflowMark } from './fieldoverflow.js';
@@ -1084,9 +1085,13 @@ export class TextInputNode extends Node {
     const key = `${shown}|${mark}|${content.width}|${color}|${direction}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.letterSpacing}|${JSON.stringify(style.features ?? null)}`;
     if (this._cutKey !== key) {
       this._cutKey = key;
-      this._cut = lay(
-        cutLine(shown, mark, content.width, (text) => lay(text).width),
+      this._cutText = cutLine(
+        shown,
+        mark,
+        content.width,
+        (text) => lay(text).width,
       );
+      this._cut = lay(this._cutText);
     }
     return this._cut;
   }
@@ -1181,6 +1186,18 @@ export class TextInputNode extends Node {
       ? this._lineOriginX(valueLayout, content) + shift
       : originX;
 
+    // The highlights first, so the selection band — translucent, and the
+    // user's — is drawn over them (fieldhighlights.js).
+    const highlighted =
+      !isEmpty && valueLayout ? this._highlightBands(valueLayout) : [];
+    for (const { range, bands } of highlighted) {
+      if (!range.backgroundColor) continue;
+      ctx.fillStyle = range.backgroundColor;
+      for (const band of bands) {
+        ctx.fillRect(valueX + band.x, markY, band.width, markHeight);
+      }
+    }
+
     const [a, b] = this._selection();
     if (this._showsSelection() && a !== b && !isEmpty && valueLayout) {
       // A **translucent** accent rather than an opaque light blue. The ink
@@ -1208,7 +1225,25 @@ export class TextInputNode extends Node {
       }
     }
 
-    layout.draw(ctx, originX, textY);
+    if (highlighted.length === 0) layout.draw(ctx, originX, textY);
+    else {
+      const inkText = layout === this._cut ? this._cutText : shown;
+      const direction = this.direction;
+      const key = `${inkText}|${direction}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.letterSpacing}|${JSON.stringify(style.features ?? null)}`;
+      this._drawHighlightedInk(ctx, layout, originX, textY, {
+        highlighted,
+        geometry: valueLayout,
+        gx: valueX,
+        gy: textY,
+        clip,
+        inkIn: (ink) =>
+          this._recoloredInk(`${ink}|${key}`, () =>
+            fonts.layout([{ text: inkText, ...style, color: ink }], style, {
+              direction,
+            }),
+          ),
+      });
+    }
     this._paintPreedit(ctx, valueX, textY, style);
 
     if (this._focused && this._caretOn && a === b) {
@@ -1232,4 +1267,5 @@ installMethods(
   TextInputPreedit,
   TextInputKeys,
   TextInputSelection,
+  FieldHighlights,
 );
