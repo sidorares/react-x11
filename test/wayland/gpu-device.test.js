@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import {
   gpuCandidates,
   listCardNodes,
+  missingGpuLibraryHint,
   sharedGpu,
 } from '../../src/wayland/glcontext.js';
 
@@ -155,4 +156,56 @@ test('sharedGpu: one context per format and request — the app and its windows 
   assert.equal(dri.opened.length, 1, 'made once');
   const other = sharedGpu(dri, { ...FORMAT, format: 2 }, cards);
   assert.notEqual(other, app, 'another pixel format is another context');
+});
+
+test('sharedGpu: a missing Mesa library is named with the packages that install it', () => {
+  const dri = {
+    listRenderNodes: () => ['/dev/dri/renderD128'],
+    Gpu: class {
+      constructor() {
+        throw new Error(
+          'GPU support unavailable: libgbm.so.1: cannot open shared object file: No such file or directory',
+        );
+      }
+    },
+  };
+  assert.throws(
+    () => sharedGpu(dri, FORMAT, seams([])),
+    (err) => {
+      assert.match(err.message, /libgbm\.so\.1 is not installed/);
+      assert.match(
+        err.message,
+        /apt-get install libgbm1 libegl1 libgles2 libgl1-mesa-dri/,
+      );
+      assert.match(
+        err.message,
+        /dnf install mesa-libgbm libglvnd-egl libglvnd-gles mesa-dri-drivers/,
+      );
+      assert.match(err.message, /REACT_X11_BACKEND/);
+      return true;
+    },
+  );
+});
+
+test('missingGpuLibraryHint: nothing for a failure that is not a missing library', () => {
+  assert.equal(missingGpuLibraryHint('no EGL config for ARGB8888'), null);
+  assert.match(
+    missingGpuLibraryHint(
+      'libGLESv2.so.2: cannot open shared object file: No such file',
+    ),
+    /apt-get install libgbm1 libegl1 libgles2 libgl1-mesa-dri/,
+  );
+});
+
+test('the hint links a heading docs/wayland-backend.md has', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const doc = await readFile(
+    new URL('../../docs/wayland-backend.md', import.meta.url),
+    'utf8',
+  );
+  const hint = missingGpuLibraryHint(
+    'libgbm.so.1: cannot open shared object file',
+  );
+  const heading = /"([^"]+)"\.$/.exec(hint)[1];
+  assert.match(doc, new RegExp(`^#+ ${heading}$`, 'm'));
 });

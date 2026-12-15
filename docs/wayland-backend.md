@@ -148,6 +148,27 @@ debugging:
   [A surface the compositor stops showing stops drawing](#a-surface-the-compositor-stops-showing-stops-drawing).
 - `REACT_X11_GL_DEVICE` names the DRM node to render on.
 
+### The GPU context
+
+Every frame is drawn with GLES, so the backend needs Mesa's GBM, EGL and
+GLES libraries and its drivers. They are loaded at run time, so a machine
+without them (a minimal VM guest or a container, most often) installs
+react-x11 fine and fails when the app starts, with an error naming the
+missing library (`libgbm.so.1: cannot open shared object file`) and the
+command that installs it:
+
+| distribution  | packages                                                  |
+| ------------- | --------------------------------------------------------- |
+| Debian/Ubuntu | `libgbm1 libegl1 libgles2 libgl1-mesa-dri`                |
+| Fedora        | `mesa-libgbm libglvnd-egl libglvnd-gles mesa-dri-drivers` |
+| Arch          | `mesa libglvnd`                                           |
+| Alpine        | `mesa-gbm mesa-egl mesa-gles mesa-dri-gallium`            |
+
+A guest with no 3D acceleration renders in software through those same
+drivers. If installing them is not an option, leave this backend: it is
+opt-in, and without `REACT_X11_BACKEND=wayland` the app runs on X11
+(Xwayland on a Wayland desktop).
+
 The GPU context is made on `glPolicy.devicePath`, else on
 `REACT_X11_GL_DEVICE`, else on the first render node, and a device named
 either way is the only one tried. A machine with no render node at all — a
