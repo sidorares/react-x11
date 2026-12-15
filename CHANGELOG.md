@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.15.1](https://github.com/sidorares/react-x11/compare/v3.15.0...v3.15.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* dev's compile error is one line, its windows stay out of React DevTools and belong to the app's window, and WM_NAME carries titles past Latin-1 ([#1131](https://github.com/sidorares/react-x11/issues/1131)) ([599281d](https://github.com/sidorares/react-x11/commit/599281df0b385790295f527156cccdb5b78d9b37))
+
 ## [3.15.0](https://github.com/sidorares/react-x11/compare/v3.14.1...v3.15.0) (2026-12-14)
 
 
