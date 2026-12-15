@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.15.0](https://github.com/sidorares/react-x11/compare/v3.14.1...v3.15.0) (2026-12-14)
+
+
+### Features
+
+* StrictMode on the root — createRoot({ strictMode }), REACT_X11_STRICT_MODE, on under react-x11 dev ([#1129](https://github.com/sidorares/react-x11/issues/1129)) ([5615404](https://github.com/sidorares/react-x11/commit/56154042cff28e971d97bc77e4275167904d1263))
+
+
+### Bug Fixes
+
+* an X11 window born with appId carries WM_CLASS from its first map, and one with none takes the registered app id ([#1128](https://github.com/sidorares/react-x11/issues/1128)) ([f571eab](https://github.com/sidorares/react-x11/commit/f571eab75354dd57a38b95319665cbc59c96114d))
+
 ## [3.14.1](https://github.com/sidorares/react-x11/compare/v3.14.0...v3.14.1) (2026-12-14)
 
 
