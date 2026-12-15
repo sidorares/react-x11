@@ -428,6 +428,10 @@ export class WindowNode extends Scrollable(Node) {
     attributes.eventMask = (attributes.eventMask ?? 0) | WINDOW_EVENT_MASK;
     const wnd = this.app.createWindow(attributes);
     this.window = wnd;
+    // ntk's constructor wrote the title from `attributes.title`, as Latin-1
+    // whatever it holds; before the map, which is when a window manager reads
+    // it
+    if (attributes.title) this._writeWmName(attributes.title);
     // What the window actually took, which is not always what was asked
     // for: Cocoa puts a window on the point grid. The record is what the
     // resize echo is compared against, so it has to be the size the echo
@@ -836,6 +840,7 @@ export class WindowNode extends Scrollable(Node) {
 
     if (newProps.title !== before.title) {
       wnd.setTitle?.(newProps.title || '');
+      this._writeWmName(newProps.title || '');
     }
     // The colour the server fills a resize with, kept in step with the one
     // the app paints.

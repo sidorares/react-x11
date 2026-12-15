@@ -1,10 +1,11 @@
 // What the window manager is told: the window's size props and their clamps,
 // the CreateWindow attributes, _NET_WM_STATE, Motif decorations,
-// WM_NORMAL_HINTS and transientFor.
+// WM_NORMAL_HINTS, transientFor and the legacy WM_NAME.
 
 import { currentRegistration } from '../../application.js';
 import { flattenStyle, isEventProp } from '../../styles.js';
 import { windowIdOf } from '../../windowid.js';
+import { textProperty } from '../../x11text.js';
 import { DEV, shallowEqual } from '../util.js';
 
 // X window geometry is CARD16 and coordinates are INT16, so a window wider
@@ -360,6 +361,29 @@ export const WINDOW_SEMANTIC_NAMES = new Set([
 
 /** Window manager hints, installed onto `WindowNode.prototype` by window.js. */
 export class WindowHints {
+  /**
+   * `WM_NAME` as it should have been written (src/x11text.js). ntk's
+   * `setTitle` — and its constructor, from the `title` creation attribute —
+   * writes it as `STRING` from the title's low bytes, which is right for a
+   * Latin-1 title and garbage for any other, so a title past Latin-1 is
+   * written again here as `COMPOUND_TEXT`. Once a window has had one, every
+   * later title goes through here too, even a Latin-1 one: `setProperty`
+   * waits on its atoms, and a `STRING` write of ntk's issued after it would
+   * otherwise land before it and be overwritten by the older title.
+   *
+   * X11 only: `setProperty` is the probe, absent on the backends that have no
+   * window properties. A Latin-1 title on a window that never had another
+   * costs nothing.
+   */
+  _writeWmName(title) {
+    const wnd = this.window;
+    if (typeof wnd?.setProperty !== 'function') return;
+    const { type, data } = textProperty(title ?? '');
+    if (type === 'STRING' && !this._wmNameOwned) return;
+    this._wmNameOwned = true;
+    wnd.setProperty('WM_NAME', data, { type })?.catch?.(() => {});
+  }
+
   /**
    * Window-manager hints that changed since the last render (ntk >= 3.5.0).
    * Creation is handled by ntk's Window constructor — every non-event prop

@@ -333,7 +333,8 @@ export interface WindowProps
     SizeHintProps,
     ScrollProps {
   ref?: Ref<NtkWindow>;
-  /** Window title (UTF-8, via `WM_NAME` + `_NET_WM_NAME`). */
+  /** Window title: `_NET_WM_NAME` in UTF-8, and on X11 the legacy `WM_NAME`
+   * too, as `COMPOUND_TEXT` where the title is not Latin-1. */
   title?: string;
   /** How this window paces its frames under a stream of changes — see
    * {@link FrameRate}. `'display'` unless the root or the environment says
