@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.16.0](https://github.com/sidorares/react-x11/compare/v3.15.1...v3.16.0) (2026-12-15)
+
+
+### Features
+
+* **textinput:** highlights paint ranges of a field's value with a background and a text colour of their own ([#1135](https://github.com/sidorares/react-x11/issues/1135)) ([0eee625](https://github.com/sidorares/react-x11/commit/0eee62583f92d682340d2d8e509af4ba31988876))
+
+
+### Bug Fixes
+
+* the Wayland backend names the Mesa packages to install when a GPU library is missing ([#1133](https://github.com/sidorares/react-x11/issues/1133)) ([20e9daf](https://github.com/sidorares/react-x11/commit/20e9dafcd78c91d38a649ce3205346bd96c08db5))
+
 ## [3.15.1](https://github.com/sidorares/react-x11/compare/v3.15.0...v3.15.1) (2026-12-15)
 
 
