@@ -82,6 +82,78 @@ export function gpuCandidates({ requested, renderNodes, cardNodes }) {
   return cardNodes.length ? cardNodes : [undefined];
 }
 
+/**
+ * The packages that ship each library the GPU context loads at run time,
+ * per distribution family. x11-dri `dlopen`s them rather than linking, so
+ * a machine without Mesa installs the addon fine and fails here — a
+ * minimal VM guest image or a container, most often — with the dynamic
+ * loader's message, which names a file and no package.
+ */
+const GPU_LIBRARY_PACKAGES = {
+  'libgbm.so.1': {
+    debian: 'libgbm1',
+    fedora: 'mesa-libgbm',
+    arch: 'mesa',
+    alpine: 'mesa-gbm',
+  },
+  'libEGL.so.1': {
+    debian: 'libegl1',
+    fedora: 'libglvnd-egl',
+    arch: 'libglvnd',
+    alpine: 'mesa-egl',
+  },
+  'libGLESv2.so.2': {
+    debian: 'libgles2',
+    fedora: 'libglvnd-gles',
+    arch: 'libglvnd',
+    alpine: 'mesa-gles',
+  },
+};
+
+// The drivers those libraries load: without them EGL finds no device even
+// in software, which is what a guest with no virtio-gpu 3D renders with.
+const MESA_DRIVERS = {
+  debian: 'libgl1-mesa-dri',
+  fedora: 'mesa-dri-drivers',
+  arch: 'mesa',
+  alpine: 'mesa-dri-gallium',
+};
+
+/**
+ * What to do about a GPU context that failed for want of a shared library,
+ * or `null` when the failure was something else.
+ */
+export function missingGpuLibraryHint(message) {
+  const m = /([\w.+-]+\.so(?:\.\d+)*): cannot open shared object file/.exec(
+    message,
+  );
+  if (!m) return null;
+  const lib = m[1];
+  // Every library and the drivers in one command: naming only the one the
+  // loader tripped on moves the failure to the next library on the next run.
+  const install = (family, cmd) => {
+    const names = new Set(
+      Object.values(GPU_LIBRARY_PACKAGES).map((pkgs) => pkgs[family]),
+    );
+    names.add(MESA_DRIVERS[family]);
+    return `  ${cmd} ${[...names].join(' ')}`;
+  };
+  return (
+    `${lib} is not installed. The Wayland backend renders through Mesa's ` +
+    'GBM, EGL and GLES libraries; install them with your package manager:\n' +
+    install('debian', 'sudo apt-get install') +
+    '\n' +
+    install('fedora', 'sudo dnf install') +
+    '\n' +
+    install('arch', 'sudo pacman -S') +
+    '\n' +
+    install('alpine', 'sudo apk add') +
+    '\nOr leave the Wayland backend (it is opt-in): unset REACT_X11_BACKEND ' +
+    "or drop backend: 'wayland', and the app runs on X11 — Xwayland on a " +
+    'Wayland desktop. See docs/wayland-backend.md, "The GPU context".'
+  );
+}
+
 function requireDri() {
   try {
     return require('x11-dri');
@@ -138,9 +210,11 @@ export function sharedGpu(
       ({ path, err }) => `${path ?? 'the default render node'}: ${err.message}`,
     )
     .join('; ');
-  throw new Error(`could not create a GPU context on ${tried}`, {
-    cause: failures.at(-1).err,
-  });
+  const hint = missingGpuLibraryHint(tried);
+  throw new Error(
+    `could not create a GPU context on ${tried}` + (hint ? `\n${hint}` : ''),
+    { cause: failures.at(-1).err },
+  );
 }
 
 export class WaylandGLContext {
