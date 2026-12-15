@@ -79,6 +79,7 @@ import {
 import { SvgNode, SvgChildNode } from './svgnodes.js';
 import { loadLayout } from './yoga.js';
 import { warmWidgetFaces } from './faces.js';
+import { hideFiberRoot } from './devtoolshidden.js';
 
 // Where a render-phase throw of ours came from, for a tool that wants to
 // point at it: the component that rendered the node we refused. Its own
@@ -1129,24 +1130,7 @@ export async function createRoot(options = {}) {
   const root = {
     app,
     render(element, callback) {
-      // The provider wraps rather than replaces: it renders no host node, so
-      // `getPublicRootInstance` still hands back the tree's own root and
-      // nothing downstream can tell it is there. `null` unmounts, and must
-      // stay null rather than become a provider around nothing.
-      // The provider renders no host node, so it changes nothing about
-      // what is drawn — but it does sit between the root fiber and the
-      // tree, which is why the public instance comes from the container's
-      // own record rather than from getPublicRootInstance. `null` unmounts,
-      // and has to stay null rather than become a provider around nothing.
-      const tree =
-        element == null
-          ? element
-          : React.createElement(AppProvider, { value: app }, element);
-      Renderer.updateContainerSync(tree, container, null, () => {
-        const rootNode = app._rootChildren?.[0] ?? null;
-        callback?.(rootNode && HostConfig.getPublicInstance(rootNode), app);
-      });
-      Renderer.flushSyncWork();
+      renderInto(container, app, element, callback);
     },
     /** Unmounts, then closes the connection unless `app` was passed in. */
     async unmount() {
@@ -1181,4 +1165,63 @@ export async function createRoot(options = {}) {
   app._reactX11Root ??= root;
 
   return root;
+}
+
+// The provider renders no host node, so it changes nothing about what is
+// drawn — but it does sit between the root fiber and the tree, which is why
+// the public instance comes from the container's own record rather than from
+// getPublicRootInstance. `null` unmounts, and has to stay null rather than
+// become a provider around nothing.
+function renderInto(container, app, element, callback) {
+  const tree =
+    element == null
+      ? element
+      : React.createElement(AppProvider, { value: app }, element);
+  Renderer.updateContainerSync(tree, container, null, () => {
+    const rootNode = app._rootChildren?.[0] ?? null;
+    callback?.(rootNode && HostConfig.getPublicInstance(rootNode), app);
+  });
+  Renderer.flushSyncWork();
+}
+
+/**
+ * A second root on `root`'s connection, for tooling that draws beside an app
+ * through the renderer — `react-x11 dev`'s error and empty windows — and
+ * that React DevTools never hears of (src/devtoolshidden.js): the tooling is
+ * not the app, and in the app's root it was listed among its components.
+ * Not public API.
+ *
+ * Only the container: the connection, and everything `createRoot` sets up on
+ * it, is the app root's, which ends it too — a second `createRoot` would set
+ * the per-app state up again, and clear the launch id the first one read.
+ * Its windows sit in `app._rootChildren` beside the app's, so a close request
+ * on the last of them ends the app the way the app's own last window would.
+ * Not StrictMode, and errors go to the default handlers: they are the
+ * tooling's, not the app's, and the app's handler is per connection.
+ */
+export function createToolingRoot(root) {
+  const { app } = root;
+  const container = Renderer.createContainer(
+    app,
+    ConcurrentRoot,
+    null,
+    false,
+    null,
+    '',
+    DEFAULT_ERROR_HANDLERS.onUncaughtError,
+    DEFAULT_ERROR_HANDLERS.onCaughtError,
+    DEFAULT_ERROR_HANDLERS.onRecoverableError,
+    null,
+  );
+  hideFiberRoot(container);
+  return {
+    app,
+    render(element, callback) {
+      renderInto(container, app, element, callback);
+    },
+    unmount() {
+      Renderer.updateContainerSync(null, container, null, null);
+      Renderer.flushSyncWork();
+    },
+  };
 }

@@ -73,6 +73,7 @@ import { connect } from 'node:net';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { inspect } from 'node:util';
 import { THEME_SCOPE } from '../nodes/kinds.js';
 import { HOT_EXTENSIONS } from '../refresh/extensions.js';
 
@@ -217,11 +218,20 @@ export async function runDev(file, options = {}) {
   const { default: RefreshRuntime } = await import('react-refresh/runtime');
   const { default: React } = await import('react');
   const ReactX11 = await import('../index.js');
+  const { createToolingRoot } = await import('../Reconciler.js');
   const { NOT_IN_WINDOW } = await import('../errors.js');
   const { liveApps } = await import('../trace-registry.js');
   const { ErrorWindow, describeError } = await import('./errorwindow.js');
   const { EmptyWindow, describeEmpty, reasonOf } =
     await import('./emptywindow.js');
+  // A save that does not compile is printed by whoever catches it —
+  // hot-module-replacement, for a reload, and the bin, for the first import —
+  // and printed as itself, that is babel's parser stack and its fields under
+  // a message the error window already shows. So it prints as one line, and
+  // the code frame. Before the file's own import, which is the first compile.
+  onTransform(({ filename, error }) => {
+    if (error) printBriefly(error, filename, describeError);
+  });
   // Which of dev's own windows a root child is — the one a tree with no
   // `<window>` is put in, told apart by its key so that no component of
   // dev's shows in DevTools or in an error's component chain, or the error
@@ -339,24 +349,29 @@ export async function runDev(file, options = {}) {
   let emptyTimer = null;
   let emptyWatch = null;
   let root = null;
-  // Three children, always in these places: an error window or the empty
-  // one opening or closing beside the app is then a sibling coming and
-  // going, and the app's state is untouched by it.
-  const tree = () => {
+  // dev's own windows — the error window, the empty one — in a root beside
+  // the app's, on its connection (src/Reconciler.js, `createToolingRoot`):
+  // React DevTools never hears of that root, so `ErrorWindow` and its parts
+  // are not listed among the app's components, and an error window or the
+  // empty one opening or closing leaves the app's tree, and its state, as
+  // it was.
+  let toolingRoot = null;
+  const appTree = () => {
+    if (renderFailure) return null;
     const app = React.createElement(App);
+    return wrapped
+      ? React.createElement(
+          'window',
+          { ...DEV_WINDOW, key: DEV_WINDOW_KEY, title },
+          app,
+        )
+      : app;
+  };
+  const toolingTree = () => {
     const failure = compileFailure ?? renderFailure;
     return React.createElement(
       React.Fragment,
       null,
-      renderFailure
-        ? null
-        : wrapped
-          ? React.createElement(
-              'window',
-              { ...DEV_WINDOW, key: DEV_WINDOW_KEY, title },
-              app,
-            )
-          : app,
       failure
         ? React.createElement(ErrorWindow, {
             failure,
@@ -385,7 +400,11 @@ export async function runDev(file, options = {}) {
         : null,
     );
   };
-  const render = () => root.render(tree());
+  // Two commits, one a root, in one turn: nothing is drawn between them.
+  const render = () => {
+    toolingRoot.render(toolingTree());
+    root.render(appTree());
+  };
   // `App` is the version the first import made; Fast Refresh swaps what
   // React renders for the latest one in its family, and that is the one
   // whose source says what it returns now.
@@ -497,10 +516,9 @@ export async function runDev(file, options = {}) {
           // a frozen error keeps its stack's answer
         }
       }
-      // Already showing one: this came out of the error window itself, or
-      // the tree failed again before a reload — the terminal has it, and a
-      // window answering its own failure by mounting itself again would
-      // never stop.
+      // Already showing one: the tree failed again before a reload — the
+      // terminal has it. (The error window's own failures are its root's,
+      // which prints them and opens nothing.)
       if (renderFailure) return;
       log(
         (chain.length > 0 ? `thrown rendering ${chain.join(' › ')}. ` : '') +
@@ -511,6 +529,8 @@ export async function runDev(file, options = {}) {
       setImmediate(render);
     },
   });
+
+  toolingRoot = createToolingRoot(root);
 
   // A save that does not compile: the reload library prints it and keeps the
   // module's last version, so this is the only place it can be shown. Before
@@ -614,6 +634,49 @@ function resolves(specifier) {
 /** The renderer's rule for a switch: set, and not `0`. */
 function envFlag(value) {
   return Boolean(value) && value !== '0';
+}
+
+/**
+ * Have a compile error print as where it is, what it is, and babel's code
+ * frame — `Counter.tsx:15:73 SyntaxError: Unexpected token, expected ","` —
+ * rather than the parser's stack and its fields, which is how
+ * `console.error(error)` prints it: through `util.inspect`, which asks the
+ * error first. The error itself is untouched, so the error window, and
+ * anything else that reads it, sees all of it.
+ *
+ * Only an error with a place in the source (`loc`), which is every syntax
+ * error and react-x11's own. One without is the toolchain failing rather
+ * than the file, and its stack is the report; so is every one under
+ * REACT_X11_DEBUG_COMPILE=1.
+ */
+function printBriefly(error, filename, describeError) {
+  if (envFlag(process.env.REACT_X11_DEBUG_COMPILE)) return;
+  if (error === null || typeof error !== 'object' || !error.loc?.line) return;
+  const { heading, hint, location } = describeError({
+    kind: 'compile',
+    error,
+    filename,
+  });
+  if (!location) return;
+  const where =
+    `${relative(process.cwd(), location.file) || location.file}:` +
+    `${location.line}:${location.column}`;
+  // babel's frame, after the first line, coloured where the terminal is
+  const message = String(error.message ?? '');
+  const newline = message.indexOf('\n');
+  const frame =
+    newline === -1 ? '' : message.slice(newline).replace(/^\n+/, '').trimEnd();
+  const text =
+    `react-x11 dev: ${where} ${heading}${hint ? ` ${hint}` : ''}` +
+    (frame ? `\n\n${frame}\n` : '');
+  try {
+    Object.defineProperty(error, inspect.custom, {
+      value: () => text,
+      configurable: true,
+    });
+  } catch {
+    // a frozen error prints as it is
+  }
 }
 
 /**

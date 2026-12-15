@@ -155,6 +155,29 @@ function devSession(files, entry = 'app.jsx', args = [], env = {}) {
         check();
       });
     },
+    /** Whether `pattern` turns up on stderr, within the time `next` waits. */
+    nextErr(pattern, what = String(pattern)) {
+      return new Promise((resolve, reject) => {
+        const check = () => {
+          const match = stderr.match(pattern);
+          if (!match) return;
+          waiters.delete(check);
+          clearTimeout(timer);
+          resolve(match);
+        };
+        const timer = setTimeout(() => {
+          waiters.delete(check);
+          reject(
+            new Error(
+              `timed out waiting for ${what} on stderr\n--- stderr ---\n` +
+                stderr,
+            ),
+          );
+        }, 30_000);
+        waiters.add(check);
+        check();
+      });
+    },
     /**
      * Rewrite one of the files. The first edit waits for the watcher to
      * settle on the fresh tree, or the change can race its registration.
@@ -325,8 +348,10 @@ test(
       );
       await s.next(WINDOWS(EMPTY_WINDOW), 'the empty window');
       await s.write('app.jsx', component({ version: 'v2' }));
-      // in the dev window, the empty one beside it until the next check
-      assert.ok((await s.next(RENDER('v2')))[2].startsWith(DEV_WINDOW));
+      // in the dev window, the empty one beside it until the next check —
+      // which stayed up through the render that found no window: it is in
+      // a root of dev's own, which that render's failure did not take down
+      assert.ok((await s.next(RENDER('v2')))[2].includes(DEV_WINDOW));
       await s.next(WINDOWS(APP_WINDOW), 'the app, the empty window gone');
       assert.strictEqual(s.stderr, '');
     } finally {
@@ -429,6 +454,17 @@ test(
         WINDOWS(APP_WINDOW, ERROR_WINDOW),
         'the error window beside the app',
       );
+      // The terminal gets where and what, and babel's frame — not the
+      // parser's stack and the error's fields, which the window has no use
+      // for either.
+      await s.nextErr(
+        /react-x11 dev: app\.jsx:\d+:\d+ SyntaxError: [^\n]+\n\n[^\n]*\|/,
+        'the brief compile error',
+      );
+      assert.doesNotMatch(
+        s.stderr,
+        /\bat \w+Mixin\.|BABEL_PARSE_ERROR|reasonCode/,
+      );
 
       await s.write('app.jsx', component({ version: 'v3' }));
       // gone once the file compiles, before the reload renders it
@@ -437,6 +473,71 @@ test(
       assert.strictEqual(fixed[1], first[1], 'the app was never unmounted');
     } finally {
       s.stop();
+    }
+  },
+);
+
+/**
+ * Every name React DevTools was told of: an `operations` message opens with
+ * the renderer's id, the root's, and a string table — its length, then each
+ * string as its length and its code points — which is where a component's
+ * display name goes.
+ */
+function devtoolsNames(received) {
+  const names = new Set();
+  for (const { event, payload } of received) {
+    if (event !== 'operations' || !Array.isArray(payload)) continue;
+    const end = 3 + payload[2];
+    for (let i = 3; i < end;) {
+      const length = payload[i++];
+      names.add(String.fromCodePoint(...payload.slice(i, i + length)));
+      i += length;
+    }
+  }
+  return names;
+}
+
+test(
+  "dev's error window is not among the app's components in React DevTools",
+  { skip },
+  async () => {
+    const devtools = await fakeDevTools();
+    const s = devSession(
+      {
+        'app.jsx': component({
+          body: '<window title="mine"><Inner /></window>',
+          head: 'const Inner = () => <box style={{ width: 60, height: 24 }} />;',
+        }),
+      },
+      'app.jsx',
+      [],
+      { REACT_X11_DEVTOOLS_PORT: String(devtools.port) },
+    );
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
+    try {
+      await s.next(RENDER('v1'), 'the first render');
+      await devtools.connected;
+      await devtools.waitFor('operations');
+      // beside the running app, and standing in for it
+      await s.write(
+        'app.jsx',
+        component({ version: 'v2' }).replace('return', 'return <'),
+      );
+      await s.next(WINDOWS('mine', ERROR_WINDOW), 'the compile error window');
+      await settle();
+      await s.write('app.jsx', component({ version: 'v3', body: THROWS }));
+      await s.next(WINDOWS(ERROR_WINDOW), 'the render error window');
+      await settle();
+
+      const names = devtoolsNames(devtools.received);
+      // the decoding is right, and the app is listed
+      assert.ok(names.has('App') && names.has('Inner'), [...names].join());
+      for (const tooling of ['ErrorWindow', 'ExcerptLine']) {
+        assert.ok(!names.has(tooling), `${tooling} in ${[...names].join()}`);
+      }
+    } finally {
+      s.stop();
+      await devtools.close();
     }
   },
 );

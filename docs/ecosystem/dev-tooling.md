@@ -169,7 +169,11 @@ loader leaves to the app:
   the app again.
 - **A save that does not compile** opens the same window beside the app,
   which keeps running the module's last version with its state; it closes
-  once the file compiles, or when you close it.
+  once the file compiles, or when you close it. The terminal gets one line
+  and the compiler's code frame —
+  `react-x11 dev: Counter.tsx:15:73 SyntaxError: Unexpected token, expected ","`
+  — rather than the compiler's stack; `REACT_X11_DEBUG_COMPILE=1` prints
+  the whole error.
 - Clicking a line opens it in your editor, as
   [click-to-component](../click-to-component.md) does, by
   `REACT_X11_EDITOR` (found when unset — see click-to-component). In the
@@ -187,6 +191,9 @@ loader leaves to the app:
   React DevTools' frames are never listed or opened.
 - A throw from an event handler leaves the app running; it is only printed,
   and dispatch continues.
+- The error window, like the empty one below, is `dev`'s and not the app's:
+  it is drawn by a root of its own that React DevTools is never told of, so
+  its components are not listed among the app's.
 
 **An app that renders nothing is told so.** React draws `null`,
 `undefined`, `true`, `false`, `''` and `[]` as nothing, and nothing for a
