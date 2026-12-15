@@ -190,7 +190,7 @@ and event root for its subtree.
 
 | prop                        |                                                                                                               |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `title`                     | window title (UTF-8, `WM_NAME` + `_NET_WM_NAME`)                                                              |
+| `title`                     | window title (`_NET_WM_NAME` in UTF-8; on X11 the legacy `WM_NAME` too, `COMPOUND_TEXT` past Latin-1)         |
 | `width`, `height`, `x`, `y` | geometry, not yoga style; a size is pixels or `'auto'` (default, [below](#natural-size))                      |
 | `backgroundColor`           | full-window clear color (default white)                                                                       |
 | `onResize(ev)`              | the geometry changed; the tree reflows itself. Fires for **moves** too                                        |

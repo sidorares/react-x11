@@ -204,6 +204,14 @@ export const ENVIRONMENT = [
         text: "Log the paint cache's size, hits and misses every frame.",
       },
       {
+        name: 'REACT_X11_DEBUG_COMPILE',
+        value: '1',
+        text:
+          'react-x11 dev prints a save that does not compile in full — the ' +
+          "compiler's stack and fields — instead of its place, message and " +
+          'code frame.',
+      },
+      {
         name: 'REACT_X11_DEBUG_URI',
         value: '1',
         text:
