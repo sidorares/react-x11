@@ -528,8 +528,8 @@ stop it, in one place — see docs/desktop.md for the worked example.
   that file's default export, inside a `<window>` of its own when the tree
   renders none (it mounts as is, and wraps on the `NOT_IN_WINDOW` code the
   root's check throws — decided again on every reload), and asks before it
-  installs the toolchain. `test/cli-dev.test.js` runs it against the mock
-  app. Underneath is the supported entry
+  installs the toolchain. `test/cli-dev.test.js` and `test/cli-dev-options.test.js` run it
+  against the mock app. Underneath is the supported entry
   point, `src/refresh/` (issue #317): `--import react-x11/refresh/register`
   chains a sync babel loader (JSX classic + `react-refresh/babel`,
   `retainLines`, plus a per-module boundary footer) under
