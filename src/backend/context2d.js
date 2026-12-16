@@ -712,6 +712,10 @@ export class BackendContext2D {
       'filterGraphPrimitives' in native &&
       typeof native.filterGraphPrimitives === 'function' &&
       !(globalThis.process?.env?.REACT_X11_NO_NATIVE_FILTER === '1');
+    // and a stroke's outline as a path, @windowkit/appkit 0.40.0's
+    // ctxStrokedPath, which a gradient strokeStyle is filled through
+    this._strokedPathVerb =
+      'ctxStrokedPath' in native && typeof native.ctxStrokedPath === 'function';
     // and a radial gradient's fill, @windowkit/appkit 0.28.0's: where the
     // bridge has none, the flat stand-in it always had, which takes no
     // circles — the one a caller asks for, and keys on
@@ -1943,6 +1947,10 @@ export class BackendContext2D {
     if (path != null && typeof path === 'object' && !this._replayPath(path)) {
       return;
     }
+    if (this._strokeGradient()) {
+      this._dirty();
+      return;
+    }
     this._applyStroke();
     // one call per chunk where the path has enough subpaths to be worth it
     // — see P_MOVE and _chunkableStroke above — and one for everything
@@ -1953,6 +1961,50 @@ export class BackendContext2D {
       this._native.ctxStroke(this._path());
     }
     this._dirty();
+  }
+
+  /**
+   * A stroke whose `strokeStyle` is a gradient, where the bridge can turn a
+   * path into the outline its stroke covers (@windowkit/appkit's
+   * `ctxStrokedPath`): that outline, filled with the gradient through the
+   * same verbs a gradient `fill()` uses. CoreGraphics strokes only in a
+   * colour, and `_applyStroke` reads a gradient as black, so before this
+   * every SVG `stroke="url(#g)"` drew black on macOS where ntk's context
+   * and the Wayland one draw the gradient. False, drawing nothing, for a
+   * colour and on a bridge without the verb, which strokes as it always
+   * has.
+   */
+  _strokeGradient() {
+    const style = this._state.strokeStyle;
+    if (!(style instanceof LinearGradient || style instanceof RadialGradient)) {
+      return false;
+    }
+    if (!this._strokedPathVerb) return false;
+    const s = this._path();
+    this._native.ctxStrokedPath(s);
+    this._gradientThroughPath(s, style);
+    // the bridge's path is the outline now; the record puts the canvas
+    // path back if anything asks for it again
+    this._pathStale = true;
+    return true;
+  }
+
+  /** the current native path filled with a gradient, nonzero */
+  _gradientThroughPath(s, style) {
+    if (style instanceof RadialGradient) {
+      const { circles, flat: stops } = style._normalized();
+      this._native.ctxFillRadialGradient(s, ...circles, this._stops(stops));
+    } else {
+      const { coords, flat: stops } = style._normalized();
+      this._native.ctxFillLinearGradient(
+        s,
+        coords[0],
+        coords[1],
+        coords[2],
+        coords[3],
+        this._stops(stops),
+      );
+    }
   }
 
   /**
@@ -2088,6 +2140,22 @@ export class BackendContext2D {
   }
 
   strokeRect(x, y, w, h) {
+    const style = this._state.strokeStyle;
+    if (
+      this._strokedPathVerb &&
+      (style instanceof LinearGradient || style instanceof RadialGradient)
+    ) {
+      // canvas's strokeRect leaves the current path alone: the rect is
+      // built on the bridge's path alone, and the record puts it back
+      const s = this._s();
+      this._native.ctxBeginPath(s);
+      this._native.ctxRect(s, x, y, w, h);
+      this._native.ctxStrokedPath(s);
+      this._gradientThroughPath(s, style);
+      this._pathStale = true;
+      this._dirty();
+      return;
+    }
     this._applyStroke();
     this._native.ctxStrokeRect(this._s(), x, y, w, h);
     this._dirty();
