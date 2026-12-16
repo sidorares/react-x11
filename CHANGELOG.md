@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.16.1](https://github.com/sidorares/react-x11/compare/v3.16.0...v3.16.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cocoa:** a gradient strokeStyle strokes with the gradient, where the native context stroked it in black ([#1137](https://github.com/sidorares/react-x11/issues/1137)) ([24c9e5c](https://github.com/sidorares/react-x11/commit/24c9e5c9390b210d8829cb1fa66025a1a46cde44))
+
 ## [3.16.0](https://github.com/sidorares/react-x11/compare/v3.15.1...v3.16.0) (2026-12-15)
 
 
