@@ -23,6 +23,7 @@ import React from 'react';
 
 import { Select, createRoot } from '../src/index.js';
 import { screenRect } from '../src/anchor.js';
+import { TITLE_BASELINE } from '../src/components/native.js';
 import { createMockApp, pressButton } from '../src/testing/mock-app.js';
 
 const h = React.createElement;
@@ -103,13 +104,15 @@ async function openMenu(app, trigger) {
 }
 
 /** The toolbar from the issue: a Select, then a status text the test ticks.
- *  At the top of its window unless `top` gives it room. */
-function Toolbar({ value, statusRef, top = 8 }) {
+ *  At the top of its window unless `top` gives it room; zoomed by a `scale`
+ *  prop when `zoom` asks for one. */
+function Toolbar({ value, statusRef, top = 8, zoom = 1 }) {
   const [status, setStatus] = React.useState('status 0');
   statusRef.current = setStatus;
   return h(
     'box',
     {
+      scale: zoom,
       style: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -176,6 +179,41 @@ test('the chosen row opens over the trigger, whichever row it is', async () => {
     offsets,
     OPTIONS.map(() => offsets[0]),
     'and in the same place for every row',
+  );
+});
+
+// In a toolbar zoomed by a `scale` prop the trigger is taller on the screen,
+// and its bezel's metrics grow with it, while the menu is a window of its
+// own and is not zoomed at all (docs/scale.md, "A real X window is its own
+// root"). So the offset is in the menu's unit and the trigger's metrics are
+// in the trigger's: the chosen row sits exactly as far from the trigger's
+// title baseline as it does unzoomed, capitals level with capitals. Taken
+// in the trigger's unit, the bezel's shadow and baseline inset went in at
+// their unzoomed size and the row rode up by half of them.
+test('in a zoomed toolbar the chosen row still sits on the trigger’s title', async () => {
+  const gaps = [];
+  for (const zoom of [1, 1.5]) {
+    const statusRef = { current: null };
+    const { app, root, trigger } = await mount(
+      h(Toolbar, { value: 'c', statusRef, top: 120, zoom }),
+    );
+    const menu = await openMenu(app, trigger);
+    const chosen = nodes(menu).find(
+      (n) => n.props?.role === 'option' && n.props['aria-selected'],
+    );
+    assert.ok(chosen, 'row "c" is the selected one');
+    const at = screenRect(trigger);
+    // the trigger's title baseline on the screen: the bezel's shadow (2, as
+    // `bezelledApp` stubs it) and `TITLE_BASELINE` above its bottom, both
+    // grown by the zoom
+    const baseline = at.y + at.height - (2 + TITLE_BASELINE.regular) * zoom;
+    gaps.push(menu.props.y + chosen.abs.y - baseline);
+    await root.unmount();
+  }
+  assert.equal(
+    gaps[1],
+    gaps[0],
+    `the row is as far from the title zoomed as not: ${gaps.join(' against ')}`,
   );
 });
 

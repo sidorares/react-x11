@@ -14,6 +14,39 @@
 import { availableArea } from './screens.js';
 
 /**
+ * The scale of the window that owns `node`: the unit a `<popup>`'s `x`/`y`
+ * and size are in, and so the unit everything here answers in.
+ *
+ * Not `node.scale`. That is the node's **effective** scale, the display's
+ * times every `scale` prop above it, and a popup is a window of its own,
+ * which no enclosing `scale` reaches (docs/scale.md, "A real X window is
+ * its own root"). A menu opened from a pane zoomed to 150% is drawn at the
+ * app's own size and placed in the desktop's pixels; divided by the pane's
+ * zoom, its position came out at two thirds of the pointer's, up and to the
+ * left of it, and the monitor it was clamped into shrank by the same third.
+ *
+ * The window's scale is the display's — the cascade stops at a window — so
+ * this is also the unit of `ev.screenX`/`screenY` (src/events.js), which a
+ * pointer-anchored popup is placed at.
+ */
+export function windowScale(node) {
+  const win = node?.isWindow ? node : node?.root;
+  return win?.scale ?? node?.scale ?? 1;
+}
+
+/** The node's rect on the screen in device pixels: the owner window's
+ *  position plus its laid-out box. */
+function deviceScreenRect(node) {
+  const origin = windowOrigin(node);
+  return {
+    x: origin.x + node.abs.x,
+    y: origin.y + node.abs.y,
+    width: node.abs.width,
+    height: node.abs.height,
+  };
+}
+
+/**
  * A node's laid-out rect in **screen** coordinates: the owner window's
  * position plus the node's own box.
  *
@@ -28,21 +61,25 @@ import { availableArea } from './screens.js';
  */
 export function screenRect(node) {
   if (!node?.abs) return null;
-  const origin = windowOrigin(node);
   // Logical pixels, like every rect application code touches: this is a
   // public export, and the rects it is compared against — `anchorRect`'s
   // result, `anchorArea` — answer in logical too. The device-pixel sum
   // (origin + abs) divides once, here; a caller that needs the device rect
-  // is placement math and multiplies back by `node.scale` itself. On a 1x
-  // display the two units coincide, which is how a mix survived until the
-  // first 2x backend ran the tooltip arrow into the wrong half of the
+  // is placement math and multiplies back by `windowScale(node)` itself. On
+  // a 1x display the two units coincide, which is how a mix survived until
+  // the first 2x backend ran the tooltip arrow into the wrong half of the
   // bubble.
-  const s = node.scale ?? 1;
+  //
+  // The **window's** logical pixels, not the node's: a screen rect is in
+  // the desktop's space, which has one scale, and is compared with popup
+  // rects, which are windows of their own (`windowScale`).
+  const s = windowScale(node);
+  const rect = deviceScreenRect(node);
   return {
-    x: (origin.x + node.abs.x) / s,
-    y: (origin.y + node.abs.y) / s,
-    width: node.abs.width / s,
-    height: node.abs.height / s,
+    x: rect.x / s,
+    y: rect.y / s,
+    width: rect.width / s,
+    height: rect.height / s,
   };
 }
 
@@ -66,7 +103,7 @@ export function windowRect(node) {
   const win = node?.root?.window;
   if (!win) return null;
   const origin = windowOrigin(node);
-  const s = node.scale ?? 1;
+  const s = windowScale(node);
   return {
     x: origin.x / s,
     y: origin.y / s,
@@ -149,10 +186,11 @@ export function anchorOffscreen(node, at) {
  */
 export function anchorArea(node) {
   const area = deviceAnchorArea(node);
-  const s = node?.scale ?? 1;
+  const s = windowScale(node);
   if (!area || s === 1) return area;
   // Public callers size popups from this — `maxHeight` styles, widths —
-  // and those are logical like every style, so the answer is too.
+  // and those are logical like every style, so the answer is too: in the
+  // popup's logical pixels, which are the window's (`windowScale`).
   return {
     x: area.x / s,
     y: area.y / s,
@@ -166,22 +204,10 @@ export function anchorArea(node) {
 export function deviceAnchorArea(node) {
   const app = node?.app;
   if (!app) return null;
-  const at = screenRect(node);
-  const s = node.scale ?? 1;
   // The whole rect, not its corner: a window straddling two monitors has
   // nodes on each, and the monitor a node is on is the one it covers most of
   // (`monitorAt`, src/screens.js).
-  return availableArea(
-    app,
-    at
-      ? {
-          x: at.x * s,
-          y: at.y * s,
-          width: at.width * s,
-          height: at.height * s,
-        }
-      : null,
-  );
+  return availableArea(app, node.abs ? deviceScreenRect(node) : null);
 }
 
 /**
@@ -241,12 +267,18 @@ export function anchorRect(node, options = {}) {
   // every length — and so is the returned rect, which is headed for a
   // popup's `x`/`y` props. The math between runs in device pixels, because
   // `abs`, the window origin and the monitor area are (src/scale.js).
-  const s = node.scale ?? 1;
+  //
+  // Two logical units, when a `scale` prop is above the node. `at` is a
+  // rect **inside** the node, measured the way its own events and styles
+  // are, so it is in the node's (`node.scale`); the popup's size, the
+  // offsets and the result are the popup's, which are the window's
+  // (`windowScale`). Without a `scale` prop the two are the same number.
+  const s = windowScale(node);
   // The anchor is the sub-rect where there is one, all the way through:
   // the side that flips, the edge that aligns, and — since a popup with no
   // size of its own is as wide as the thing it hangs off — the default
   // width.
-  const anchor = subRect(node, deviceAt(options.at, s));
+  const anchor = subRect(node, deviceAt(options.at, node.scale ?? 1));
   // the rect the *alignment* reads, which is the anchor's own unless the
   // caller split the two axes — one origin serves both, since both nodes are
   // in the same window
@@ -437,8 +469,9 @@ function placeAgainst(anchor, cross, area, s, options) {
 export function centerRect(node, { width, height }) {
   if (!node) return null;
   // Logical in, logical out, device in between — anchorRect's contract,
-  // for the same caller: the result becomes a popup's `x`/`y` props.
-  const s = node.scale ?? 1;
+  // for the same caller: the result becomes a popup's `x`/`y` props, in the
+  // window's logical pixels however the node is zoomed.
+  const s = windowScale(node);
   const win = node.root?.window;
   // `_screenOrigin` for the same reason `anchorRect` uses it: `x`/`y` come
   // from ConfigureNotify, and under a reparenting window manager those can be

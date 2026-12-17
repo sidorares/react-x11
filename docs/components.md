@@ -1168,6 +1168,12 @@ const rect = measure({ placement: 'bottom', align: 'center', width, height });
 | `alignTo`         | node the alignment reads, when it is not the anchor                                |
 | `alignOffset`     | shift along the alignment axis in px, applied before clamping                      |
 
+Every length here is in the logical pixels of the node's **window** — a
+`<popup>`'s `x`/`y` and size are in that unit, since a popup is a window of
+its own — except `at`, which is in the node's own. The two differ only under
+a [`scale` prop](scale.md#a-subtree-of-its-own), where a popup is placed in
+the desktop's pixels and drawn at the app's size.
+
 `placement` is a **preference**: near a screen edge the popup flips to the
 opposite side, and it is clamped into the screen either way; the side used
 comes back as `placement`. With no screen geometry it does not clamp.

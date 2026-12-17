@@ -62,7 +62,8 @@ on where it lands. Integer scales have no such seams.
 "Logical" is per node rather than per window as soon as a `scale` prop is in
 the tree: everything in the first list is divided by the scale of the node
 it is about, which is the display's until an enclosing `scale` says
-otherwise. See [A subtree of its own](#a-subtree-of-its-own) below.
+otherwise — except what places a popup, which is the window's. See
+[A subtree of its own](#a-subtree-of-its-own) below.
 
 ## How `'auto'` decides
 
@@ -207,6 +208,15 @@ window manager sees no zoom, and a menu opened from a zoomed card should
 come up at the size the rest of the app's menus are. `<glarea>` and
 `<foreign>` do inherit — their boxes are laid out by the parent like any
 other child's.
+
+So everything that places a popup is in the **window's** logical pixels,
+not the node's: `ev.screenX`/`screenY`, `screenRect`, `anchorRect`,
+`centerRect` and `anchorArea`, for a node under any zoom — a popup at a
+zoomed node's `screenRect` covers it exactly. The one exception is
+`anchorRect`'s `at`, a rect _inside_ the node, which is in the node's unit
+like its events and styles. `ContextMenu`, `Select`, `Tooltip` and a
+`<popup anchor>` follow this, so a menu opened inside a zoomed pane comes up
+at the pointer.
 
 **Quantise a gesture-driven zoom.** Every distinct factor is a distinct
 font size to shape and cache, so a wheel handler feeding the raw accumulator

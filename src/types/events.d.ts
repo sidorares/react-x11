@@ -41,9 +41,11 @@ export interface SyntheticEvent<T = DrawnNode> {
   x: number;
   y: number;
   /**
-   * Where the pointer is on the **virtual screen**, in the same logical
-   * pixels `x`/`y` are in — what to reach for when placing something outside
-   * the window, such as a context menu at the pointer.
+   * Where the pointer is on the **virtual screen**, in the window's logical
+   * pixels — what to reach for when placing something outside the window,
+   * such as a context menu at the pointer. That is the unit of `x`/`y` too,
+   * unless a `scale` prop zooms the target: those follow the target, and
+   * this follows the desktop, which has one scale (docs/scale.md).
    *
    * Present exactly where the backend reported a position. That is most
    * events, including keys on X11, whose KeyPress carries where the pointer

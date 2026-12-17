@@ -8,8 +8,10 @@ import { WindowNode } from './window.js';
  * <popup>: an override-redirect top-level window (needs ntk >= 3.1.0, which
  * forwards the attribute — sidorares/ntk#55). The window manager ignores it:
  * no decorations, no focus stealing — menus, tooltips, dropdowns. `x`/`y`
- * are screen coordinates (anchor with ev.nativeEvent.rootx/rooty or a ref's
- * abs rect + owner window position). It may appear anywhere in the JSX tree
+ * are screen coordinates in the display's logical pixels (anchor with
+ * `ev.screenX`/`screenY`, or `screenRect`/`anchorRect` of a node — not with
+ * the device `nativeEvent.rootx`, and not divided by a zoomed node's
+ * `scale`). It may appear anywhere in the JSX tree
  * but is always its own paint/event root, realized against the screen root
  * in commitMount.
  */

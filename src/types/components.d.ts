@@ -800,6 +800,13 @@ export const SplitPane: ComponentType<SplitPaneProps>;
  */
 export type AnchorPlacement = Placement | 'start' | 'end' | 'center';
 
+/**
+ * Lengths are logical pixels of the **window** the anchoring node is in —
+ * the unit a `<popup>`'s `x`/`y` and size are in, since a popup is a window
+ * of its own that no `scale` prop reaches — except `at`, which is inside the
+ * node and in the node's own (docs/scale.md, "A subtree of its own").
+ * Without a `scale` prop above the node the two are the same.
+ */
 export interface AnchorOptions {
   /** Preferred side, flipped at a screen edge (default `'bottom'`);
    *  `'center'` goes over the anchor instead, and ignores `align`/`offset`. */
@@ -840,7 +847,8 @@ export interface AnchorRect extends Rect {
 
 /**
  * Where to put a `<popup>` relative to a node, in screen coordinates,
- * flipped at screen edges. `null` for a node that has not been laid out.
+ * flipped at screen edges: the window's logical pixels, a popup's `x`/`y`,
+ * however the node is zoomed. `null` for a node that has not been laid out.
  */
 export function anchorRect(
   node: DrawnNode | null,
@@ -870,7 +878,8 @@ export interface ScreenAnchorRect {
 }
 
 /** Centre a popup of this size over the window the node is in, clamped
- *  into the monitor — `placement: 'center'` against the window's rect. */
+ *  into the monitor — `placement: 'center'` against the window's rect. In
+ *  the window's logical pixels, both ways. */
 export function centerRect(
   node: DrawnNode,
   size: { width: number; height: number },
@@ -880,14 +889,17 @@ export function centerRect(
  * The area a popup anchored to this node may be placed in: the usable part
  * of the monitor it is on — per-monitor, minus the panels, the same answer
  * `<window width="auto">` is capped by. What a widget sizing its own surface
- * needs (a menu is never wider than the screen it opens on). `null` where
- * there is no display to ask, which includes the headless mock.
+ * needs (a menu is never wider than the screen it opens on). In the
+ * window's logical pixels, a popup's unit, however the node is zoomed.
+ * `null` where there is no display to ask, which includes the headless mock.
  */
 export function anchorArea(node: DrawnNode | null): Rect | null;
 
 /**
  * A node's laid-out rect in screen coordinates — where a popup's *trigger*
- * is, rather than where to put the popup. What a surface has to know when
+ * is, rather than where to put the popup. In the window's logical pixels,
+ * the unit popup rects are in, so a node under a `scale` prop measures its
+ * zoomed size. What a surface has to know when
  * it points back at the thing it belongs to: a tooltip's arrow aims at the
  * middle of the trigger, and that stops being the middle of the tooltip as
  * soon as a screen edge slides one of the two.
