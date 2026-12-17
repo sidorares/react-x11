@@ -27,6 +27,7 @@ import {
   measureLabel,
   useAnchor,
   useAnchorTracking,
+  windowScale,
 } from './anchor.js';
 import { typeAheadChar, useTypeAhead } from './typeahead.js';
 import {
@@ -205,11 +206,14 @@ function menuWidth(node, options, value, scrolls, metrics) {
     metrics.padRight +
     (scrolls ? SCROLLBAR_WIDTH : 0);
   // logical throughout: the trigger's rect divided out of device pixels,
-  // the measured labels already logical (measureLabel), the area logical
+  // the measured labels already logical (measureLabel), the area logical.
+  // The popup's logical pixels, which are the window's (`windowScale`): a
+  // trigger in a zoomed subtree is as wide on the screen as its device
+  // width says, and a menu as wide as its zoomed width came out narrower.
   // A native popup's menu opens over its control and covers all of it,
   // the arrow capsule included — it hangs out on both sides (`hang`).
   const trigger =
-    node.abs.width / node.scale +
+    node.abs.width / windowScale(node) +
     (metrics.hang?.left ?? 0) +
     (metrics.hang?.right ?? 0);
   const width = Math.max(trigger, Math.ceil(widest) + chrome);
@@ -413,7 +417,13 @@ export function Select({
     );
     if (!nativeControls) return { placement: 'bottom', height, width };
     const node = triggerRef.current;
-    const scale = node?.scale ?? 1;
+    // In the menu's logical pixels, which are the window's (`windowScale`):
+    // the menu is a window of its own and is not zoomed, where the trigger
+    // may be — under a `scale` prop its height on the screen is its zoomed
+    // height, and its bezel's metrics grow with the zoom (`zoom`, 1 without
+    // a `scale` prop).
+    const scale = node ? windowScale(node) : 1;
+    const zoom = node ? node.scale / scale : 1;
     const triggerHeight = node ? node.abs.height / scale : 0;
     const shadow = bezelShadow(app, 'popup');
     // Aligned on the *capitals*, which is what the eye lines up: the
@@ -421,7 +431,7 @@ export function Select({
     // body's bottom), a row's on `capsBottom` — both whole pixels, both
     // placed rather than centred, so the two agree at every scale.
     const triggerCapsBottom =
-      triggerHeight - shadow.bottom - TITLE_BASELINE.regular;
+      triggerHeight - (shadow.bottom + TITLE_BASELINE.regular) * zoom;
     const rowCapsBottom = metrics.capsBottom;
     const chosen = Math.max(
       0,

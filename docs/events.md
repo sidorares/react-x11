@@ -116,9 +116,9 @@ const root = await createRoot({
   ([scale.md](scale.md#a-subtree-of-its-own)). A handler on an unzoomed
   ancestor reads the zoomed target's pixels; `ev.nativeEvent.x`/`y` are the
   window's own.
-- `ev.screenX`/`screenY`: the pointer on the virtual screen in the same
-  logical pixels — what to anchor a `<popup>` at. Undefined without a
-  pointer position. `nativeEvent.rootx`/`rooty` is the same point in
+- `ev.screenX`/`screenY`: the pointer on the virtual screen in the
+  window's logical pixels, whatever zoom the target is under — what to
+  anchor a `<popup>` at. Undefined without a pointer position. `nativeEvent.rootx`/`rooty` is the same point in
   **device** pixels, the unit of a node's `abs`; use it only for geometry
   against `abs` ([scale.md](scale.md)).
 - `detail` counts a multi-click within the desktop's double-click time and

@@ -15,6 +15,8 @@ export {
   centerRect,
   screenRect,
   subRect,
+  windowOrigin,
+  windowScale,
 } from '../anchor.js';
 
 import { anchorOffscreen, anchorRect } from '../anchor.js';
@@ -235,9 +237,13 @@ export function pointInPolygon(point, polygon) {
   return inside;
 }
 
-/** Pointer position of an event in screen coordinates, or null. */
+/** Pointer position of an event on the screen, or null: `screenX`/
+ *  `screenY`, which are in the window's logical pixels — the unit of the
+ *  popup rects the safe polygon tests it against. The device root position
+ *  (`nativeEvent.rootx`) against a logical rect built the triangle at a
+ *  point twice as far from the screen's corner as the pointer on a 2x
+ *  display, and held nothing open there. */
 export function screenPoint(ev) {
-  const native = ev?.nativeEvent;
-  if (native?.rootx == null || native?.rooty == null) return null;
-  return { x: native.rootx, y: native.rooty };
+  if (ev?.screenX == null || ev?.screenY == null) return null;
+  return { x: ev.screenX, y: ev.screenY };
 }

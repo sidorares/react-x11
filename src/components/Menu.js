@@ -27,6 +27,8 @@ import {
   SAFE_HOVER_DELAY,
   screenPoint,
   useAnchorTracking,
+  windowOrigin,
+  windowScale,
 } from './anchor.js';
 import { typeAheadChar, useTypeAhead } from './typeahead.js';
 import { useGlobalMenuExport } from '../globalmenu.js';
@@ -997,8 +999,8 @@ export function ContextMenu({
   ...boxProps
 }) {
   const ref = useRef(null);
-  // Where the right-click asked for the menu, in logical root coordinates —
-  // and nothing else. What to show, and so how big a popup and where it can
+  // Where the right-click asked for the menu, in the window's logical
+  // screen coordinates — and nothing else. What to show, and so how big a popup and where it can
   // fit, is decided from the `items` of the render the menu appears in.
   //
   // The click cannot decide it: a row inside here says which thing was
@@ -1070,12 +1072,26 @@ export function ContextMenu({
   const openAt = (ev) => {
     const node = ref.current;
     if (!node) return;
-    // Root coordinates are device; the anchor feeds popup props, which are
-    // logical like the area they are clamped to.
-    setAnchor({
-      x: (ev.nativeEvent?.rootx ?? ev.x * node.scale) / node.scale,
-      y: (ev.nativeEvent?.rooty ?? ev.y * node.scale) / node.scale,
-    });
+    // The anchor feeds popup props, which are logical like the area they
+    // are clamped to — and logical in the **window's** unit, since a popup
+    // is a window of its own that no `scale` prop above this box reaches
+    // (`windowScale`, src/anchor.js). `screenX`/`screenY` are the pointer
+    // in exactly that unit. The device root position over `node.scale` is
+    // not: that factor carries every zoom above the box, and inside a pane
+    // zoomed to 150% it opened the menu at two thirds of the pointer's
+    // position, up and to the left of it.
+    if (ev.screenX !== undefined) {
+      setAnchor({ x: ev.screenX, y: ev.screenY });
+    } else {
+      // a backend that reported no root position: the window point plus
+      // the window's corner is the same sum, in device pixels
+      const s = windowScale(node);
+      const origin = windowOrigin(node);
+      setAnchor({
+        x: (origin.x + (ev.nativeEvent?.x ?? 0)) / s,
+        y: (origin.y + (ev.nativeEvent?.y ?? 0)) / s,
+      });
+    }
     setPath([-1]);
   };
 
