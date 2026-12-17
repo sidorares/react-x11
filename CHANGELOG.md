@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.16.2](https://github.com/sidorares/react-x11/compare/v3.16.1...v3.16.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* a ContextMenu in a subtree zoomed with `scale` opens at the pointer, where it opened up and to the left of it ([#1139](https://github.com/sidorares/react-x11/issues/1139)) ([46d19a2](https://github.com/sidorares/react-x11/commit/46d19a2b0edc1e2687fc3c9baa17fb814911d3f6))
+
 ## [3.16.1](https://github.com/sidorares/react-x11/compare/v3.16.0...v3.16.1) (2026-12-16)
 
 
