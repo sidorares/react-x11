@@ -1,53 +1,25 @@
 // The accessibility bridge for Windows: the same tree, pushed to UI
 // Automation.
 //
-// `src/atspi.js` answers AT-SPI's questions from the **live** tree, because
-// AT-SPI asks over a bus, asynchronously, and JS answers when it gets to
-// them. UIA asks synchronously and often — one focus change is dozens of
-// property reads — so answering from JS would pace the screen reader by the
-// application's busiest moment. The bridge therefore *pushes*, and
-// `windows/src/uia.cc` answers from its copy. The reasoning is
-// design/windows.md §"Accessibility: UI Automation"; what matters here is the
-// consequence: **this file's job is a diff, not an answer.**
-//
-// Everything it pushes comes from `src/a11y.js`, which is pure functions over
-// the live tree and is what the AT-SPI bridge reads too. Nothing about roles,
-// names, states or values is decided twice — the only thing that is Windows'
-// own is the last translation, from the one canonical role to UIA's control
-// type, and that table is below where it can be read and tested.
-//
-// It fills the same `hooks` slots `atspi.js` fills, and only one bridge is
-// ever installed in a process (`startA11y()`).
+// The walk, the diff, the pacing and the listening gate are shared with the
+// Cocoa bridge (`src/backend/a11ymirror.js`, which says why the native
+// backends push instead of answering). What is Windows' own is here: the
+// last translation, from the one canonical role to UIA's control type, the
+// fields `windows/src/uia.cc` takes, and what UIA's patterns ask for when a
+// client drives a control.
 import {
   ATSPI_ROLE,
   ATSPI_STATE,
-  a11yChildren,
   a11yDescription,
   a11yName,
   a11yStates,
   a11yValue,
   a11yActivatable,
   atspiRoleOf,
-  hooks,
   isNativeTextControl,
 } from '../a11y.js';
 import { synthesizeClick } from '../events.js';
-import { onApp } from '../trace-registry.js';
-import { A11yPacer } from '../a11ypace.js';
-
-const TRACE = process.env.REACT_X11_TRACE_A11Y === '1';
-
-// How often commits may push the mirror is src/a11ypace.js's to say, for
-// this bridge and the AT-SPI one alike: at once after a quiet spell, and for
-// a stream of commits (a pan, a drag, a value ticking) once per interval,
-// the last push catching up. UIA's clients are almost always listening on a
-// desktop Windows (the touch keyboard, the text services and others ask for
-// the tree), so pushing is not the rare case the listening gate makes it
-// elsewhere. For a graph pane whose every item moves on every step of a pan,
-// a push per commit was 1.6 ms of each frame. A screen reader reads positions
-// on demand and does not need sixty of them a second. What it does wait on
-// is pushed at once: a focus change (`hooks.focus`), an announcement, and a
-// change to the focused element itself (`_touch`).
+import { A11yMirror } from '../backend/a11ymirror.js';
 
 // --------------------------------------------------------------------------
 // The one translation that is Windows' own
@@ -282,382 +254,95 @@ function snapshotOf(node, id, parentId, childIds) {
   };
 }
 
-/** Whether two snapshots say the same thing. Compared field by field rather
- *  than by JSON, which would allocate a string per node per commit. */
-function same(a, b) {
-  if (!a || !b) return false;
-  for (const key of Object.keys(a)) {
-    if (key === 'children') continue;
-    if (a[key] !== b[key]) return false;
-  }
-  return (
-    a.children.length === b.children.length &&
-    a.children.every((id, at) => id === b.children[at])
-  );
-}
-
 // --------------------------------------------------------------------------
 // The bridge
 // --------------------------------------------------------------------------
 
-export class Win32Accessibility {
+export class Win32Accessibility extends A11yMirror {
   constructor(app) {
-    this.app = app;
-    this._native = app._native;
-    this.toplevels = [];
-    /** Stable ids, which is what UIA's runtime ids are made of. */
-    this._ids = new WeakMap();
-    this._nextId = 1;
-    /** What the mirror was last told, by id. */
-    this._sent = new Map();
-    /** Which windows to re-walk on the next commit. */
-    this._dirty = new Set();
-    /** Windows the mirror has ever been told about. */
-    this._pushed = new Set();
-    this._unsubscribes = [];
-    this.dead = false;
-    /** When commits may push (src/a11ypace.js). */
-    this._pacer = new A11yPacer();
-    /** The focused node, and whether a commit changed it: its own changes
-     *  are what a screen reader is waiting to hear, and are not paced. */
-    this._focused = null;
-    this._urgentPending = false;
-  }
-
-  _idOf(node) {
-    let id = this._ids.get(node);
-    if (id === undefined) {
-      id = this._nextId++;
-      this._ids.set(node, id);
-    }
-    return id;
-  }
-
-  /** The backend window a toplevel is on, or null before it is realized. */
-  _windowOf(win) {
-    const wnd = win?.window;
-    return wnd && typeof wnd.id === 'number' ? wnd : null;
-  }
-
-  // ---- the walk ---------------------------------------------------------
-
-  /**
-   * Walk one toplevel and push what changed.
-   *
-   * The whole window is walked rather than a subtree, deliberately: the walk
-   * is `a11yChildren` over nodes that are already in memory, the comparison
-   * that follows drops everything unchanged, and the alternative — tracking
-   * which subtree a prop change belongs to — is where the AT-SPI bridge's
-   * own complexity lives. What crosses to the bridge is the diff either way.
-   */
-  _push(win) {
-    const wnd = this._windowOf(win);
-    if (!wnd || win.destroyed) return;
-
-    const nodes = [];
-    const seen = new Set();
-    const rootId = this._idOf(win);
-
-    const visit = (node, parentId) => {
-      const id = this._idOf(node);
-      seen.add(id);
-      const kids = a11yChildren(node);
-      const childIds = kids.map((kid) => this._idOf(kid));
-      const snapshot = snapshotOf(node, id, parentId, childIds);
-      if (!same(this._sent.get(id), snapshot)) {
-        this._sent.set(id, snapshot);
-        nodes.push(snapshot);
-      }
-      for (const kid of kids) visit(kid, id);
-    };
-    visit(win, 0);
-
-    // Nodes this window used to have and no longer does. Tracked per window
-    // so one window's unmount cannot drop another's ids.
-    const removed = [];
-    const was = this._windowIds ?? (this._windowIds = new Map());
-    const before = was.get(wnd.id);
-    if (before) {
-      for (const id of before) {
-        if (!seen.has(id)) {
-          removed.push(id);
-          this._sent.delete(id);
-        }
-      }
-    }
-    was.set(wnd.id, seen);
-
-    if (nodes.length === 0 && removed.length === 0) return;
-    const focused = win.events?.focusManager?.focused ?? null;
-    this._native.uiaUpdate(wnd.id, {
-      root: rootId,
-      focused: focused ? this._idOf(focused) : rootId,
-      nodes,
-      removed,
+    const native = app._native;
+    super(app, {
+      name: 'win32',
+      snapshotOf,
+      /** The backend window a toplevel is on, or null before it is realized. */
+      surfaceOf(win) {
+        const wnd = win?.window;
+        return wnd && typeof wnd.id === 'number' ? wnd : null;
+      },
+      update(wnd, { rootId, focusedId, nodes, removed }) {
+        native.uiaUpdate(wnd.id, {
+          root: rootId,
+          focused: focusedId || rootId,
+          nodes,
+          removed,
+        });
+      },
+      focusChanged: (wnd, id) => native.uiaFocusChanged(wnd.id, id),
+      announce: (wnd, text, polite) => native.uiaAnnounce(wnd.id, text, polite),
+      // whether a client has read this window's tree in the last few
+      // seconds; UIA's own `UiaClientsAreListening` is yes on any desktop
+      // running the touch keyboard or the text services
+      active: (wnd) => native.uiaActive(wnd.id),
+      hasActive: () => typeof native.uiaActive === 'function',
+      listening: () => native.uiaListening(),
+      action: act,
     });
-    if (TRACE) {
-      trace(
-        `window ${wnd.id}: ${nodes.length} changed, ${removed.length} gone`,
-      );
-    }
+    this._native = native;
   }
 
-  /**
-   * Push what changed, for the windows that changed.
-   *
-   * Nobody listening means nobody to tell, and the check is the difference
-   * between a machine with no screen reader paying for a tree walk on every
-   * commit and paying nothing — the same shape as the AT-SPI bridge's "no
-   * bus, no work".
-   *
-   * *Nobody* is asked per window where the bridge can say (`uiaActive`):
-   * whether a client has read this window's tree in the last few seconds.
-   * UIA's own answer, `UiaClientsAreListening`, is whether any client on
-   * the desktop is subscribed to anything, and on a Windows running the
-   * touch keyboard or the text services that is always yes — so every
-   * commit walked and diffed the window for a mirror nobody read. A client
-   * that comes back after a quiet spell is noticed on its first read and
-   * asks for a fresh push (`wanted`). `global` keeps the desktop-wide answer
-   * for a focus change and an announcement: a client subscribed to focus
-   * events reads the focused element the moment it hears of it, before
-   * any read of ours could say it was there.
-   *
-   * With one exception, which is what makes the gate safe: **every window is
-   * pushed once regardless.** A client's first `WM_GETOBJECT` has to find a
-   * tree, and it arrives before anything in this process knows a client
-   * exists. After that first push the mirror is live, and a client attaching
-   * later asks for a fresh one (`uia-wanted`).
-   */
-  flush({ force = false, global = false } = {}) {
-    if (this.dead || this._dirty.size === 0) return;
-    const perWindow =
-      !force && !global && typeof this._native.uiaActive === 'function';
-    const listening = force || (!perWindow && this._native.uiaListening());
-    const windows = [...this._dirty];
-    this._dirty.clear();
-    for (const win of windows) {
-      const wnd = this._windowOf(win);
-      if (!wnd) {
-        // Windows are created asynchronously here, so the tree mounts and
-        // commits before its HWND exists. Kept dirty rather than dropped —
-        // dropping it was a real bug: the one push a window is owed happened
-        // against nothing and was never retried.
-        this._dirty.add(win);
-        continue;
-      }
-      if (
-        !listening &&
-        this._pushed.has(wnd.id) &&
-        !(perWindow && this._native.uiaActive(wnd.id))
-      ) {
-        continue;
-      }
-      this._pushed.add(wnd.id);
-      this._push(win);
-    }
-  }
-
-  /** A commit's push, paced (src/a11ypace.js), and at once where it
-   *  changed the focused element. */
-  _commitFlush() {
-    if (this.dead || this._dirty.size === 0) return;
-    const urgent = this._urgentPending;
-    this._urgentPending = false;
-    if (urgent) this._pacer.cancel();
-    if (urgent || this._pacer.ready(() => this._pacedFlush())) {
-      this._pacedFlush();
-    }
-  }
-
-  _pacedFlush() {
-    this._pacer.pushed();
-    this.flush();
-  }
-
-  /** A window's HWND exists now, so what is owed for it can be pushed. */
-  windowReady(wnd) {
-    const win = this.toplevels.find((w) => w.window === wnd);
-    if (!win) return;
-    this._dirty.add(win);
-    this.flush();
-  }
-
-  /**
-   * A client just asked this window for its automation tree.
-   *
-   * It is the one moment worth building one on: the client is attaching now,
-   * and whatever the mirror holds is from the last commit, which for an idle
-   * application may be minutes old.
-   */
-  wanted(windowId) {
-    const win = this.toplevels.find((w) => this._windowOf(w)?.id === windowId);
-    if (!win) return;
-    this._dirty.add(win);
-    this.flush({ force: true });
-  }
-
-  /** The toplevel a node is under, or null. */
-  _toplevelOf(node) {
-    const root = node?.isWindow ? node : node?.root;
-    return root && this.toplevels.includes(root) ? root : null;
-  }
-
-  /** `own`: the change is the node's own (its props or text), which is
-   *  urgent where the node is, or is inside, the focused element. */
-  _touch(node, own = false) {
-    const win = this._toplevelOf(node);
-    if (!win) return;
-    this._dirty.add(win);
-    if (!own || this._focused === null || this._urgentPending) return;
-    for (let n = node; n; n = n.parent) {
-      if (n === this._focused) {
-        this._urgentPending = true;
-        return;
-      }
-    }
-  }
-
-  // ---- what the shell asks for ------------------------------------------
-
-  /**
-   * A screen reader asked for something to happen: a button invoked, a
-   * checkbox toggled, a value set, focus moved.
-   *
-   * These are *requests*. The tree owns the state, so each one goes through
-   * the same path a click or a keystroke goes through — `_activate` is what
-   * `events.js` runs for an AT's `DoAction` on the other backend, and the
-   * comment there says the two must not drift.
-   */
+  /** `uia-action`: the node id in `a`, the verb in `text`. */
   action(event) {
-    const id = Number(event.a ?? 0);
-    const what = String(event.text ?? '');
-    const node = this._nodeById(id);
-    if (!node || node.destroyed) return;
-    if (TRACE) trace(`action ${what} on ${id}`);
-
-    if (what === 'focus') {
-      node.root?.events?.focus?.(node, 'script');
-      return;
-    }
-    if (what === 'invoke' || what === 'toggle') {
-      // The same synthetic click the AT-SPI bridge's `DoAction("activate")`
-      // runs, from the same helper on purpose: `events.js` says the two must
-      // not drift, and a second activation path is exactly how they would.
-      if (node.a11yOwner) {
-        synthesizeClick(node.a11yOwner, node.abs);
-      } else {
-        synthesizeClick(node, node.abs);
-      }
-      return;
-    }
-    if (what.startsWith('value:')) {
-      const text = what.slice('value:'.length);
-      if (typeof node._setValueFromA11y === 'function') {
-        node._setValueFromA11y(text);
-      } else if (isNativeTextControl(node)) {
-        node.props?.onChange?.({ target: node, value: text });
-      }
-      return;
-    }
-    if (what.startsWith('range:')) {
-      const value = Number(event.b ?? NaN);
-      if (Number.isFinite(value)) {
-        node.props?.onValueChange?.(value) ?? node.props?.onChange?.(value);
-      }
-    }
+    super.action(Number(event.a ?? 0), event);
   }
 
-  _nodeById(id) {
-    // Ids are handed out from a WeakMap, so there is no reverse index to
-    // keep: the snapshot map has every id the mirror knows, and the tree is
-    // walked to find the node it belongs to. Actions are rare — a person
-    // clicking through a screen reader — and a reverse map of strong
-    // references would keep unmounted nodes alive.
-    for (const win of this.toplevels) {
-      const found = this._find(win, id);
-      if (found) return found;
-    }
-    return null;
-  }
-
-  _find(node, id) {
-    if (this._ids.get(node) === id) return node;
-    for (const kid of a11yChildren(node)) {
-      const found = this._find(kid, id);
-      if (found) return found;
-    }
-    return null;
-  }
-
-  // ---- wiring into the renderer -----------------------------------------
-
-  install() {
-    hooks.rootMounted = (win) => {
-      if (this.toplevels.includes(win)) return;
-      this.toplevels.push(win);
-      this._dirty.add(win);
-    };
-    hooks.rootUnmounted = (win) => {
-      const at = this.toplevels.indexOf(win);
-      if (at === -1) return;
-      this.toplevels.splice(at, 1);
-      this._dirty.delete(win);
-    };
-    hooks.attached = (parent) => this._touch(parent);
-    hooks.detach = (parent) => this._touch(parent);
-    hooks.propsChanged = (node) => this._touch(node, true);
-    hooks.textContent = (chunk) => this._touch(chunk.parent ?? chunk, true);
-    hooks.textState = (node) => this._touch(node, true);
-    hooks.focus = (previous, next) => {
-      this._focused = next ?? null;
-      const win = this._toplevelOf(next ?? previous);
-      if (!win) return;
-      this._dirty.add(win);
-      // Pushed now rather than at the next commit: a focus change is what a
-      // screen reader is waiting for, and the event has to follow an update
-      // that already carries the new state or the client reads the old one.
-      this.flush({ global: true });
-      const wnd = this._windowOf(win);
-      if (wnd && next) this._native.uiaFocusChanged(wnd.id, this._idOf(next));
-    };
-    hooks.windowFocus = (win) => this._dirty.add(win);
-    hooks.commit = () => this._commitFlush();
-    hooks.announce = (text, opts) => {
-      const win =
-        this.toplevels.find((w) => w.events?.windowFocused) ??
-        this.toplevels[0] ??
-        null;
-      const wnd = this._windowOf(win);
-      if (!wnd) return false;
-      // The window must be in the mirror before anything can be announced
-      // from it, which on the first announcement of a session it may not be.
-      this._dirty.add(win);
-      this.flush({ global: true });
-      return Boolean(
-        this._native.uiaAnnounce(wnd.id, String(text), !opts?.assertive),
-      );
-    };
-
-    // Toplevels that mounted before this was installed.
-    this._unsubscribes.push(
-      onApp((app) => {
-        for (const win of app._rootChildren ?? []) hooks.rootMounted(win);
-      }),
-    );
-  }
-
-  bury() {
-    if (this.dead) return;
-    this.dead = true;
-    this._pacer.cancel();
-    for (const key of Object.keys(hooks)) hooks[key] = null;
-    for (const unsubscribe of this._unsubscribes) unsubscribe();
-    this._unsubscribes = [];
+  /** `uia-wanted`: a client asked a window, by id, for its tree. */
+  wanted(windowId) {
+    const win = this.toplevels.find((w) => w.window?.id === windowId);
+    if (win) super.wanted(win.window);
   }
 }
 
-function trace(line) {
-  process.stderr.write(`react-x11 win32: a11y ${line}\n`);
+/**
+ * A screen reader asked for something to happen: a button invoked, a
+ * checkbox toggled, a value set, focus moved.
+ *
+ * These are *requests*. The tree owns the state, so each one goes through
+ * the same path a click or a keystroke goes through — `_activate` is what
+ * `events.js` runs for an AT's `DoAction` on the other backend, and the
+ * comment there says the two must not drift.
+ */
+function act(mirror, node, event) {
+  const what = String(event.text ?? '');
+  if (what === 'focus') {
+    node.root?.events?.focus?.(node, 'script');
+    return;
+  }
+  if (what === 'invoke' || what === 'toggle') {
+    // The same synthetic click the AT-SPI bridge's `DoAction("activate")`
+    // runs, from the same helper on purpose: `events.js` says the two must
+    // not drift, and a second activation path is exactly how they would.
+    if (node.a11yOwner) {
+      synthesizeClick(node.a11yOwner, node.abs);
+    } else {
+      synthesizeClick(node, node.abs);
+    }
+    return;
+  }
+  if (what.startsWith('value:')) {
+    const text = what.slice('value:'.length);
+    if (typeof node._setValueFromA11y === 'function') {
+      node._setValueFromA11y(text);
+    } else if (isNativeTextControl(node)) {
+      node.props?.onChange?.({ target: node, value: text });
+    }
+    return;
+  }
+  if (what.startsWith('range:')) {
+    const value = Number(event.b ?? NaN);
+    if (Number.isFinite(value)) {
+      node.props?.onValueChange?.(value) ?? node.props?.onChange?.(value);
+    }
+  }
 }
 
 /**
