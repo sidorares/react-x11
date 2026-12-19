@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.17.0](https://github.com/sidorares/react-x11/compare/v3.16.2...v3.17.0) (2026-12-19)
+
+
+### Features
+
+* **cocoa:** VoiceOver reads and drives a Cocoa-backend app, through an NSAccessibility bridge on by default ([#1141](https://github.com/sidorares/react-x11/issues/1141)) ([ce80bd4](https://github.com/sidorares/react-x11/commit/ce80bd43cc2b37e50442e002719f955f49ffb73f))
+
 ## [3.16.2](https://github.com/sidorares/react-x11/compare/v3.16.1...v3.16.2) (2026-12-17)
 
 
