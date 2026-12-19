@@ -60,6 +60,9 @@ import {
   textStateOf,
   inPreedit,
   diffChars,
+  a11yEditText,
+  a11ySetTextSelection,
+  a11yTextEditable,
 } from './a11y.js';
 import { onApp } from './trace-registry.js';
 import { A11yPacer } from './a11ypace.js';
@@ -1060,62 +1063,22 @@ class AtspiBridge {
     return synthesizeClick(node, node.abs);
   }
 
+  // The writes are src/a11y.js's, shared with the Cocoa bridge, so a text
+  // edit an AT makes means the same thing on every backend.
   editable(node) {
-    if (!isTextControl(node) || node.destroyed) return false;
-    if (node.props?.disabled || node.props?.['aria-readonly'] === true) {
-      return false;
-    }
-    return acceptsTextEdits(node);
+    return a11yTextEditable(node);
   }
 
-  /**
-   * Replace `[start, end)` — in the displayed string, which is what the AT
-   * was told — with `text`. Insert, delete and set-the-lot are all this
-   * with one end moved, and a registered element answers it whole through
-   * `a11yReplaceText` rather than through five methods it would have to
-   * keep consistent with each other.
-   */
   editText(node, start, end, text) {
-    if (!this.editable(node)) return false;
-    const { chars: shown } = textStateOf(node);
-    const from = clampOffset(Math.min(start, end), shown.length);
-    const to = clampOffset(Math.max(start, end), shown.length);
-    if (!isNativeTextControl(node)) {
-      return node.a11yReplaceText(from, to, String(text)) !== false;
-    }
-    if (typeof node._commit !== 'function') return false;
-    const a = valueOffset(node, from);
-    const b = valueOffset(node, to);
-    const chars = node._chars();
-    const insert = Array.from(String(text));
-    chars.splice(a, b - a, ...insert);
-    node._commit(chars, a + insert.length);
-    return true;
+    return a11yEditText(node, start, end, text);
   }
 
-  /** Put the caret at an offset, selecting nothing. Legitimate on a
-   * read-only element too — caret browsing through a document is a read,
-   * not an edit. */
   setCaret(node, offset) {
-    return this.setTextSelection(node, offset, offset);
+    return a11ySetTextSelection(node, offset, offset);
   }
 
   setTextSelection(node, start, end) {
-    if (node.destroyed) return false;
-    if (typeof node.a11ySetSelection === 'function') {
-      const { chars } = textStateOf(node);
-      return (
-        node.a11ySetSelection(
-          clampOffset(start, chars.length),
-          clampOffset(end, chars.length),
-        ) !== false
-      );
-    }
-    if (!isNativeTextControl(node)) return false;
-    node._anchor = valueOffset(node, start);
-    node._caret = valueOffset(node, end);
-    node._repaint?.();
-    return true;
+    return a11ySetTextSelection(node, start, end);
   }
 
   copyTextRange(node, start, end) {
@@ -1250,6 +1213,14 @@ class AtspiBridge {
     this._flushSoon();
   }
 
+  /** The focused element's own change: urgent, on the pacer's floor, so a
+   *  focused control rewriting itself every frame is pushed ten times a
+   *  second rather than once per commit (src/a11ypace.js). */
+  _urgentOwn() {
+    if (this._flushScheduled) return;
+    if (this._pacer.urgentReady(() => this.flush())) this._flushSoon();
+  }
+
   /** Is this node under a toplevel the bridge is presenting? Detached
    * subtrees under construction are not, which is what keeps the initial
    * bottom-up build of a tree from queueing one event per node. */
@@ -1280,14 +1251,14 @@ class AtspiBridge {
   queueProps(node) {
     if (!this.audience) return;
     this._pending.props.add(node);
-    if (node === this._focused) this._urgent();
+    if (node === this._focused) this._urgentOwn();
     else this._schedule();
   }
 
   queueText(node) {
     if (!this.audience) return;
     this._pending.text.add(node);
-    if (node === this._focused) this._urgent();
+    if (node === this._focused) this._urgentOwn();
     else this._schedule();
   }
 

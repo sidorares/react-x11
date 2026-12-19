@@ -1520,6 +1520,10 @@ export class CocoaApp {
       case 'status-item-click':
         this._statusItems.get(ev.statusItem)?.click(ev);
         return this._afterInput();
+      case 'ax-action':
+        return this._a11y?.route(ev, this._window(ev));
+      case 'ax-wanted':
+        return this._a11y?.wantedFor(this._window(ev));
       case 'accessibility-display-changed':
         return this._routeAccessibility(ev);
       case 'drag-enter':
@@ -1896,6 +1900,20 @@ export class CocoaApp {
         this._surfaceWatchers.delete(id);
       }
     };
+  }
+
+  /**
+   * The VoiceOver bridge (src/cocoa/a11y.js), which `startA11y()` finds on
+   * the app and prefers to climbing toward an AT-SPI bus that is not there.
+   * The import is deferred so a process with accessibility turned off never
+   * loads it. A frame pane has no window of its own to describe — its host
+   * draws it — so it starts none.
+   */
+  async startAccessibility() {
+    if (this._paneMode) return null;
+    // an older bridge without the verbs: the module says so, when asked to
+    const { startCocoaAccessibility } = await import('./a11y.js');
+    return startCocoaAccessibility(this);
   }
 
   _routeAccessibility(ev) {

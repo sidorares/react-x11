@@ -9,12 +9,10 @@ accessibility bus the bridge never comes up, and the render path pays one
 property read per event.
 
 > **Per backend.** On **win32** the same tree is pushed to UI Automation
-> instead ([windows.md](windows.md#accessibility-ui-automation)). On
-> **Cocoa** there is no bridge yet: `createRoot()` leaves AT-SPI off there
-> (`desktop: { a11y: false }` by default) and a Cocoa-backend app is not
-> reachable by VoiceOver. Write `role`, `aria-*` and `announce()` anyway:
-> they live on the shared node tree, and an `NSAccessibility` bridge will
-> read them unchanged.
+> instead ([windows.md](windows.md#accessibility-ui-automation)), and on
+> **Cocoa** to `NSAccessibility`, where VoiceOver reads it
+> ([macos.md](macos.md#accessibility-voiceover)). The props below are the
+> same on all three; what differs per platform is written where it differs.
 
 ```jsx
 <box role="button" aria-label="Close" onClick={close} focusable>
@@ -128,11 +126,14 @@ slider through the Value interface. The handler receives one argument:
 
 ```ts
 { action: 'setValue', value: number }
+{ action: 'increment' | 'decrement' }
 ```
 
-`'setValue'` is the only action delivered today (`action` is a string so
-the shape can grow; activation never arrives here). Wire it into the same
-state setter as the pointer and the keyboard:
+`'setValue'` comes from every bridge. `'increment'` and `'decrement'` come
+from VoiceOver stepping a slider, and mean one step: the step the keyboard's
+arrow keys take. `action` is a string so the shape can grow, and activation
+never arrives here. Wire it into the same state setter as the pointer and the
+keyboard:
 
 ```jsx
 <box
@@ -140,8 +141,10 @@ state setter as the pointer and the keyboard:
   aria-valuenow={value}
   aria-valuemin={0}
   aria-valuemax={100}
-  onAccessibilityAction={({ action, value }) => {
-    if (action === 'setValue') setValue(clamp(value));
+  onAccessibilityAction={({ action, value: next }) => {
+    if (action === 'setValue') setValue(clamp(next));
+    else if (action === 'increment') setValue(clamp(value + 1));
+    else if (action === 'decrement') setValue(clamp(value - 1));
   }}
 />
 ```
@@ -160,7 +163,8 @@ announce('Connection lost', { assertive: true });
 The explicit counterpart of an ARIA live region: say something through the
 screen reader without moving focus. Returns `true` when a bridge was live
 to carry it; `false` means nobody is listening and a visible fallback may
-be warranted. Orca ≥ 45 speaks these. There is no `aria-live` region
+be warranted. Orca ≥ 45 and VoiceOver speak these; an assertive one
+interrupts VoiceOver's current speech. There is no `aria-live` region
 tracking — an explicit call cannot fire on renders you did not mean.
 
 ## What the built-in widgets announce
@@ -397,7 +401,8 @@ A dead accessibility bus is not redialled — the same contract as
 
 ## How often the bridge speaks
 
-Both bridges (AT-SPI and UI Automation) pace what they push, the way
+All three bridges (AT-SPI, UI Automation and NSAccessibility) pace what
+they push, the way
 browsers do, so a scroll, a pan or a ticking value does not pay for a
 platform update on every commit:
 
@@ -410,9 +415,16 @@ platform update on every commit:
 - **What the user is waiting on is pushed at once, whatever the interval:**
   focus moving, an announcement, and a change to the focused element itself,
   such as the characters typed into it or its toggled state.
+- **A focused element that keeps changing is pushed ten times a second.** A
+  value a drag moves, or a field a timer rewrites every frame, is heard at
+  once on its first change and then at most every 100 ms, each push carrying
+  the latest state. A commit per frame never becomes a push per frame.
 - **Reads are never paced** (AT-SPI). A call from an AT first flushes
   whatever the pacer is holding, so every object and interface it asks
   about is as the tree has it now. Only the unsolicited signals wait.
+  UI Automation and VoiceOver read a copy of the tree the app pushed, so a
+  screen reader never waits on a busy JS thread; the copy is at most one
+  interval old, and the focused element's own changes are never held.
 
 `REACT_X11_A11Y_INTERVAL` sets the interval in milliseconds, and `0` goes
 back to a push per change.
@@ -435,6 +447,15 @@ calls in.
   `announce()` returns `false` for it, as it does with no bridge at all.
 - **A registry that cannot say who listens** is taken to have someone
   listening, as GTK 4 does with one it cannot ask.
+
+On **Cocoa** and **win32** the listener is a client that read the window in
+the last five seconds — VoiceOver, Narrator, Voice Control, Accessibility
+Inspector, a UI test runner — and on Cocoa also VoiceOver being on, which
+macOS reports. With none, each window gets one push, which keeps its tree
+answerable. After that the bridge **goes dormant**: it unhooks itself from
+the render path, so a commit costs what it costs with no bridge at all. The
+first read after a quiet spell (VoiceOver turning on reads at once) wakes it
+and brings the copy up to date, with everything that changed while it slept.
 
 ## For component libraries
 
@@ -546,6 +567,16 @@ its own). Orca's own toggle is `gsettings set
 org.gnome.desktop.a11y.applications screen-reader-enabled true`; the GUI
 inspector, if you want one, is `accerciser`.
 
+### On macOS
+
+VoiceOver is Cmd-F5 (or System Settings → Accessibility → VoiceOver). Run
+your app on the Cocoa backend and Tab through it, or use VO-Right to walk
+the tree in VoiceOver's own order. **Accessibility Inspector**, in Xcode's
+Developer Tools menu, shows each element's role, label, value, frame and
+actions without speech, and its Audit finds unlabelled controls. VoiceOver's
+caption panel (VO-Cmd-F8 → Visuals → Caption Panel) shows what it is saying,
+for when listening is not practical.
+
 ### Scripting the AT side
 
 The AT stack is also scriptable through the same library Orca uses:
@@ -568,9 +599,11 @@ tests stay deterministic.
   name-from-contents.
 - **The Selection interface** on containers — per-item SELECTED states are
   exposed, and selection is driven through actions and focus.
-- **The Table interface** — `Table` exposes `table`/`row`/`cell` roles with
-  positions, but not the row/column navigation calls; only rendered rows
-  exist in the accessible tree.
+- **The Table interface** (AT-SPI, UI Automation) — `Table` exposes
+  `table`/`row`/`cell` roles with positions, but not the row/column
+  navigation calls; only rendered rows exist in the accessible tree. On
+  Cocoa, tables, lists and trees answer VoiceOver's row, column, cell and
+  disclosure questions, over the rows that are rendered.
 - **Key-event forwarding** (`DeviceEventController.NotifyListenersSync`) —
   typed characters arrive through text-changed events.
 - **Soft-wrap line granularity** in `<textarea>`, per above.

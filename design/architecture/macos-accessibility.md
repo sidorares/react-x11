@@ -3,10 +3,14 @@
 Design record and requirements for the Cocoa backend's accessibility bridge —
 the macOS counterpart of the AT-SPI bridge
 ([accessibility.md](accessibility.md)) and of the UI Automation provider
-([../windows.md](../windows.md) §"Accessibility: UI Automation"). **Proposed,
-not built.** Written ahead of the work so that the decisions that are hard to
-change later — the threading, the wire between JS and the bridge, where each
-translation lives — are made once and argued once.
+([../windows.md](../windows.md) §"Accessibility: UI Automation"). **Built**:
+slices 1 to 4 of §14 landed together, in `@windowkit/appkit` 0.41.0
+(`src/accessibility.mm`) and the react-x11 release that depends on it
+(`src/backend/a11ymirror.js`, `src/cocoa/a11y.js`). Written ahead of the work
+so that the decisions that are hard to change later — the threading, the wire
+between JS and the bridge, where each translation lives — were made once and
+argued once. The sections below are kept as argued; §17 records where the
+build departed from them and what it found.
 
 _Checked at react-x11 `2b47f0c` (3.5.0, master, 2026-12-02) and
 `@windowkit/appkit` `53b430a` (0.34.1, main). File:line references drift with
@@ -471,8 +475,7 @@ owner's toplevel. Two consequences:
   AppKit constant) when it is shown. The panel never becomes key, so the
   VoiceOver cursor gets into it only through focus following. Needs
   verification against a running VoiceOver before it is final (§15, question
-  2). In slice 1 popups are mirrored with correct frames wherever they end up
-  in the tree.
+  2). **Built as proposed** (§17).
 
 ## 11. Text (slice 2)
 
@@ -614,3 +617,101 @@ note in docs/accessibility.md in the same PR.
   `src/win32/a11y.js` (the mirror this follows), ../macos.md §"JS on a worker"
   and `@windowkit/appkit`'s `channel.h`/`threaded.mm` (the command queue and
   event channel the wire rides on).
+
+## 17. As built
+
+What the build changed or found, against the sections above.
+
+- **One PR, four slices.** The text, table and popup work reused the slice-1
+  wire with a few more fields each, so splitting them would only have
+  shipped a VoiceOver that read a field's value but could not move in it.
+  Live regions stay out: `announce()` is the explicit form, as on the other
+  two bridges.
+- **The mirror** (§5.1) is `A11yMirror` with an adapter per backend:
+  `snapshotOf`, `surfaceOf`, `update`, `focusChanged`, `announce`, `active`,
+  `listening`, `action`. The win32 bridge became an adapter with its wire
+  unchanged and its 141 tests unchanged. A popup is a surface of its own with
+  its own removed-id bookkeeping (`ownsSurface`), which is what §10 needed.
+- **Who is listening** (§9). The gate is `axActive(win) || axListening()`,
+  not `axActive` alone: VoiceOver reads the focused element when focus moves
+  and not between keystrokes, so a gate on reads alone held the caret moves
+  VoiceOver was about to ask about. `axListening` is true while
+  `NSWorkspace.voiceOverEnabled` is (observed by KVO) or anything read in the
+  last 5 s, the threshold UIA's provider uses (§15, question 4). Inspector's
+  polling keeps it awake while it is open, as intended.
+- **Text** (§11). For the focused field the push carries the selection in
+  UTF-16 and its laid-out lines: start, length and box, plus per-character
+  x stops up to 20,000 characters. `AXBoundsForRange` intersects those.
+  `textGeometry` shared with `NSTextInputClient` did not happen, because the
+  IME does not exist yet. The lines are the shape it needs, and the IME work
+  should reuse `textLines` in src/cocoa/a11y.js rather than build a second
+  push. Writes (`setSelection`, `replaceText`) go through `a11ySetTextSelection`
+  and `a11yEditText` in src/a11y.js, moved there from the AT-SPI bridge so the
+  two cannot drift. Edits and selection moves carry the private `userInfo`
+  keys WebKit and Chromium post (`AXTextStateChangeType`, `AXTextEditType`,
+  `AXTextSelectionDirection`/`Granularity`), without which VoiceOver reads a
+  changed field from the start rather than the character typed.
+- **Tables** (§12). `rowIndex`, `columnIndex` and `level` are counted in walk
+  order on the JS side. Columns are synthesized natively (`CALAXColumn`), one
+  per column index seen, holding that column's cells.
+- **Tests in-process need their own dispatch.** `NSAccessibilityElement` has
+  no legacy `accessibilityAttributeValue:`, so in-process there is no way to
+  ask "AXValue" the way an AT does. The appkit test hooks (`axRead`, `axNames`,
+  `axPerform`, `axSet`, `axHitTest`, `axFocused`) map attribute names to the
+  protocol's selectors, honour `isAccessibilitySelectorAllowed:` the way
+  AppKit's own dispatch does, and call through `NSInvocation`. That checks the
+  answers an AT gets, not just the methods' return values. The hooks go
+  through `CALAnswer`, so the same test runs on a worker.
+- **Actions on the JS side** are one `act()` per verb: press runs the full
+  press gesture, increment and decrement go to `onAccessibilityAction`, and
+  set value writes text or calls the handler with a number. Two actions in
+  one turn both see the props from before either one committed. VoiceOver
+  sends one per keypress, so this only matters to a test, which has to
+  settle between them.
+- **Nobody listening costs nothing; a focused stream is floored.** Measured
+  on the widget gallery plus a label re-rendering every commit, through the
+  fake bridge with the hooks installed for real:
+  - With nobody listening, the gate skipped every push after the first, yet a
+    commit still cost 1.73 ms against 1.57 ms with no bridge. `propsChanged`
+    fires for every host node React re-applies props to, and each call
+    climbed to its toplevel and checked focus. So the mirror now goes
+    dormant once every window has its first push and a flush finds nobody to
+    tell (`_sleep`). It takes the per-node hooks off, and the first push
+    after waking walks every window. The cost went to 1.39 ms against 1.40.
+  - A change to the focused element skipped the pacer entirely. A focused
+    field rewritten every 10 ms with a listener was 55 walks and 55 pushes
+    in 600 ms. `URGENT_A11Y_INTERVAL` (100 ms, in src/a11ypace.js, shared
+    with the AT-SPI bridge) floors that path, and it is now 6-7 walks: the
+    first change at once, then ten a second.
+  - Unfocused, a 100 Hz commit stream was already 1-2 pushes in 600 ms with
+    a listener, and none without.
+- **A control's content is presentational.** The first build mirrored a
+  button's label and a slider's canvas as children, as the AT-SPI tree has
+  them. Accessibility Inspector's point inspection then landed on "Press me,
+  text" over the button and on an unlabelled image over the slider, which is
+  where VoiceOver's mouse-following cursor and Voice Control would land too.
+  `shownChildren` (src/cocoa/a11y.js) prunes below buttons, checkboxes,
+  radios, sliders, progress and level indicators, pop-up buttons, menu items
+  and text fields, the way AppKit's own controls have no children and
+  Chromium prunes ARIA's presentational children. The mirror's `childrenOf`
+  hook keeps looking below a pruned control for a popup, which is where a
+  `Select` keeps its menu. The widgets panel went from 89 nodes to 59.
+- **AXPick** is advertised on menu items only. An `NSButton` offers press
+  alone, and Inspector listed "pick" beside "press" on every button.
+- **Measured, 2026-12-19,** on macOS 15.6 with appkit at this branch and the
+  widgets example in an ad-hoc-signed bundle (so it is an app to Inspector
+  and to other clients), read and driven from outside the process:
+  - Inspector's point inspection reads "Press me, button", "Volume, 40%,
+    slider" (increment and decrement offered), "Download, progress
+    indicator" and "Type here…, text field". The window's children are the
+    mirror's elements (`CALAXElement`), parented on the window.
+  - AXPress from another process pressed a button (the counter went 0× →
+    2×), chose a radio button and turned the switch on. Setting
+    `AXSelectedText` on the field wrote "héllo 😀 world" into it,
+    surrogate pair included.
+  - **VoiceOver, by ear,** on appkit 0.41.0 and the widgets example run
+    unbundled: navigating, reading and operating the controls worked. The
+    bridge's trace shows the dormant path doing its job: one push at start,
+    dormant, woken by VoiceOver turning on, then 29 pushes of one or two
+    nodes as the cursor moved and controls changed. No word-for-word
+    transcript was kept.
