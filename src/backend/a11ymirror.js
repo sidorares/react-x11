@@ -37,7 +37,8 @@ import { A11yPacer } from '../a11ypace.js';
 // A screen reader reads positions on demand and does not need sixty of them
 // a second. What it does wait on is pushed at once: a focus change
 // (`hooks.focus`), an announcement, and a change to the focused element
-// itself (`_touch`).
+// itself (`_touch`) — that last on a floor of its own, so a focused control
+// that rewrites itself every frame is pushed ten times a second, not sixty.
 
 /**
  * Whether two snapshots say the same thing. Compared field by field rather
@@ -121,6 +122,10 @@ export class A11yMirror {
      *  are what a screen reader is waiting to hear, and are not paced. */
     this._focused = null;
     this._urgentPending = false;
+    /** Nobody is listening and every window has its first push: the
+     *  per-node hooks are off (`_sleep`). */
+    this.dormant = false;
+    this._nodeHooks = null;
     this._trace = process.env.REACT_X11_TRACE_A11Y === '1';
   }
 
@@ -147,6 +152,7 @@ export class A11yMirror {
    */
   _push(win) {
     if (win.destroyed) return;
+    this._wake();
     const reached = new Set();
     const pending = [win];
     while (pending.length) {
@@ -296,6 +302,8 @@ export class A11yMirror {
     const listening = force || (!perSurface && adapter.listening());
     const windows = [...this._dirty];
     this._dirty.clear();
+    let skipped = 0;
+    let pushed = 0;
     for (const win of windows) {
       const surface = adapter.surfaceOf(win);
       if (!surface) {
@@ -311,13 +319,51 @@ export class A11yMirror {
         this._pushed.has(surface) &&
         !(perSurface && this._anyActive(win))
       ) {
+        skipped++;
         continue;
       }
       for (const s of this._surfacesOf.get(win) ?? [surface])
         this._pushed.add(s);
       this._pushed.add(surface);
       this._push(win);
+      pushed++;
     }
+    if (skipped > 0 && pushed === 0 && this._dirty.size === 0) this._sleep();
+  }
+
+  /**
+   * Nobody is listening: stop paying for it. The hooks every changed node
+   * calls are taken off, so a commit costs what it costs with no bridge —
+   * the gate alone still left a climb to the toplevel and a focus check per
+   * re-rendered node, a tenth of a re-rendering window's commit. What stays
+   * is rare: focus, commits, announcements, windows coming and going.
+   *
+   * Nothing is lost by it. What the mirror holds is still what it was last
+   * told, and the push that wakes it (`_wake`) walks whole windows against
+   * that, so every change made while it slept is in the diff. A client
+   * attaching is what wakes it: its first read after a quiet spell asks for
+   * a push (`wanted`), and VoiceOver turning on reads at once.
+   */
+  _sleep() {
+    if (this.dormant || !this._nodeHooks) return;
+    for (const win of this.toplevels) {
+      const surface = this.adapter.surfaceOf(win);
+      if (!surface || !this._pushed.has(surface)) return;
+    }
+    this.dormant = true;
+    for (const name of Object.keys(this._nodeHooks)) {
+      if (hooks[name] === this._nodeHooks[name]) hooks[name] = null;
+    }
+    if (this._trace) this._say('dormant: nobody is listening');
+  }
+
+  _wake() {
+    if (!this.dormant || this.dead) return;
+    this.dormant = false;
+    Object.assign(hooks, this._nodeHooks);
+    // what changed while asleep was not tracked: every window is walked
+    for (const win of this.toplevels) this._dirty.add(win);
+    if (this._trace) this._say('awake');
   }
 
   _anyActive(win) {
@@ -335,8 +381,8 @@ export class A11yMirror {
     if (this.dead || this._dirty.size === 0) return;
     const urgent = this._urgentPending;
     this._urgentPending = false;
-    if (urgent) this._pacer.cancel();
-    if (urgent || this._pacer.ready(() => this._pacedFlush())) {
+    const later = () => this._pacedFlush();
+    if (urgent ? this._pacer.urgentReady(later) : this._pacer.ready(later)) {
       this._pacedFlush();
     }
   }
@@ -466,11 +512,14 @@ export class A11yMirror {
       }
       this._surfacesOf.delete(win);
     };
-    hooks.attached = (parent) => this._touch(parent);
-    hooks.detach = (parent) => this._touch(parent);
-    hooks.propsChanged = (node) => this._touch(node, true);
-    hooks.textContent = (chunk) => this._touch(chunk.parent ?? chunk, true);
-    hooks.textState = (node) => this._touch(node, true);
+    this._nodeHooks = {
+      attached: (parent) => this._touch(parent),
+      detach: (parent) => this._touch(parent),
+      propsChanged: (node) => this._touch(node, true),
+      textContent: (chunk) => this._touch(chunk.parent ?? chunk, true),
+      textState: (node) => this._touch(node, true),
+    };
+    Object.assign(hooks, this._nodeHooks);
     hooks.focus = (previous, next) => {
       this._focused = next ?? null;
       const win = this._toplevelOf(next ?? previous);

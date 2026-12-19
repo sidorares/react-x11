@@ -359,13 +359,24 @@ describe('win32 a11y: the diff', () => {
       assert.equal(bridge.uiaPushes.length, 1, 'held');
       // the focused element's own change is what a screen reader is waiting
       // to hear — a toggled state, a typed character — and goes at once,
-      // with the held change in the same push
+      // with the held change in the same push. It is on a floor of its own
+      // (src/a11ypace.js), past here: the last push was 200 ms ago.
+      a11y._pacer._last -= 200;
       a11y._focused = win.children[0];
       a11y._touch(win.children[0], true);
       a11y._commitFlush();
       assert.equal(bridge.uiaPushes.length, 2, 'pushed at once');
       const xs = bridge.uiaPushes[1].nodes.map((n) => n.x);
       assert.ok(xs.includes(20), 'with what the stream held');
+      // a focused element that rewrites itself every frame is pushed ten
+      // times a second, not once per commit: the next change waits out the
+      // floor, and then goes without another commit to carry it
+      win.children[0].abs = { x: 5, y: 0, width: 10, height: 10 };
+      a11y._touch(win.children[0], true);
+      a11y._commitFlush();
+      assert.equal(bridge.uiaPushes.length, 2, 'held by the floor');
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      assert.equal(bridge.uiaPushes.length, 3, 'then pushed');
     } finally {
       a11y.bury();
       await unmount();

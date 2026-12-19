@@ -28,6 +28,7 @@ import React, { useState } from 'react';
 import { KNOWN_ROLES } from '../src/a11y.js';
 import { CocoaAccessibility, axRoleOf } from '../src/cocoa/a11y.js';
 import { Slider } from '../src/index.js';
+import { hooks as a11yHooks } from '../src/a11y.js';
 import { cleanupCocoa, mountCocoa, tick } from './helpers/cocoa-bridge.js';
 
 // An update a handler sets commits on React's scheduler, a few turns after
@@ -720,6 +721,93 @@ describe('cocoa a11y: the gate', () => {
         byLabel(visible(mirrorOf(t.native, t.wnd._h)), 'Go'),
         undefined,
       );
+    } finally {
+      t.done();
+    }
+  });
+});
+
+describe('cocoa a11y: with nobody listening', () => {
+  it('takes its per-node hooks off once every window is pushed, and a commit touches nothing', async () => {
+    let set = null;
+    function Ticker() {
+      const [v, setV] = useState(0);
+      set = setV;
+      return h('text', { 'aria-label': 'Ticker' }, `tick ${v}`);
+    }
+    const t = await setup(h(Ticker), { install: true, listening: false });
+    try {
+      t.push();
+      // the next commit's flush finds nobody to tell
+      t.a11y._dirty.add(t.node);
+      t.a11y.flush();
+      assert.equal(t.a11y.dormant, true, 'dormant');
+      assert.equal(a11yHooks.propsChanged, null, 'no hook on the render path');
+      let touches = 0;
+      const touch = t.a11y._touch.bind(t.a11y);
+      t.a11y._touch = (...a) => {
+        touches++;
+        return touch(...a);
+      };
+      for (let i = 1; i <= 20; i++) {
+        set(i);
+        await settle();
+      }
+      assert.equal(touches, 0, 'twenty commits, no node touched');
+    } finally {
+      t.done();
+    }
+  });
+
+  it('wakes on the first read, with every change made while asleep', async () => {
+    let set = null;
+    function Ticker() {
+      const [v, setV] = useState(0);
+      set = setV;
+      return h('box', {
+        role: 'slider',
+        'aria-label': 'Level',
+        'aria-valuenow': v,
+        'aria-valuemin': 0,
+        'aria-valuemax': 100,
+      });
+    }
+    const t = await setup(h(Ticker), { install: true, listening: false });
+    try {
+      t.push();
+      // the next commit's flush finds nobody to tell
+      t.a11y._dirty.add(t.node);
+      t.a11y.flush();
+      assert.equal(t.a11y.dormant, true);
+      set(42);
+      await settle();
+      const level = () =>
+        byLabel(visible(mirrorOf(t.native, t.wnd._h)), 'Level')?.value;
+      assert.equal(level(), 0, 'the mirror still has what it was told');
+      // a client reads after a quiet spell: the bridge asks for a push
+      t.native.emit({
+        type: 'ax-wanted',
+        windowNumber: t.wnd.windowNumber,
+      });
+      await settle();
+      assert.equal(t.a11y.dormant, false, 'awake');
+      assert.equal(level(), 42, 'and the push has what changed meanwhile');
+      assert.equal(typeof a11yHooks.propsChanged, 'function');
+    } finally {
+      t.done();
+    }
+  });
+
+  it('never sleeps while VoiceOver is on', async () => {
+    const t = await setup(h('text', null, 'hi'), {
+      install: true,
+      listening: true,
+    });
+    try {
+      t.push();
+      t.a11y._dirty.add(t.node);
+      t.a11y.flush();
+      assert.equal(t.a11y.dormant, false);
     } finally {
       t.done();
     }

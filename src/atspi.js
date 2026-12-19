@@ -1213,6 +1213,14 @@ class AtspiBridge {
     this._flushSoon();
   }
 
+  /** The focused element's own change: urgent, on the pacer's floor, so a
+   *  focused control rewriting itself every frame is pushed ten times a
+   *  second rather than once per commit (src/a11ypace.js). */
+  _urgentOwn() {
+    if (this._flushScheduled) return;
+    if (this._pacer.urgentReady(() => this.flush())) this._flushSoon();
+  }
+
   /** Is this node under a toplevel the bridge is presenting? Detached
    * subtrees under construction are not, which is what keeps the initial
    * bottom-up build of a tree from queueing one event per node. */
@@ -1243,14 +1251,14 @@ class AtspiBridge {
   queueProps(node) {
     if (!this.audience) return;
     this._pending.props.add(node);
-    if (node === this._focused) this._urgent();
+    if (node === this._focused) this._urgentOwn();
     else this._schedule();
   }
 
   queueText(node) {
     if (!this.audience) return;
     this._pending.text.add(node);
-    if (node === this._focused) this._urgent();
+    if (node === this._focused) this._urgentOwn();
     else this._schedule();
   }
 

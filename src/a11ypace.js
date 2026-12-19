@@ -23,12 +23,23 @@
 //     an announcement, and a change to the focused element itself, such as
 //     the characters typed into it. That exception is each bridge's to
 //     call (`urgent`).
+//   - but a focused element that changes itself in a stream — a value a
+//     drag moves, a field a timer rewrites, a hundred times a second — is
+//     pushed at most once per `URGENT_A11Y_INTERVAL` (`urgentReady`). The
+//     first change after a quiet spell still goes at once, so a keystroke is
+//     heard as it lands; a stream of them is heard ten times a second, each
+//     push carrying everything since the last. Unfloored, a focused field
+//     a timer rewrote was a tree walk and a platform push per commit while
+//     a screen reader was on.
 //
 // The interval is 500 ms: at most two pushes a second, the slower end of
 // what Chromium spends. `REACT_X11_A11Y_INTERVAL` sets it in milliseconds,
 // and `0` pushes on every change, as both bridges once did.
 
 export const DEFAULT_A11Y_INTERVAL = 500;
+
+/** The floor under the urgent path (above): ten pushes a second. */
+export const URGENT_A11Y_INTERVAL = 100;
 
 /**
  * The push interval: `REACT_X11_A11Y_INTERVAL` in milliseconds where it is a
@@ -48,6 +59,7 @@ export function a11yInterval(env = globalThis.process?.env ?? {}) {
 export class A11yPacer {
   constructor(interval = a11yInterval()) {
     this.interval = interval;
+    this.urgentInterval = Math.min(URGENT_A11Y_INTERVAL, interval);
     this._last = -Infinity;
     this._timer = null;
   }
@@ -61,12 +73,37 @@ export class A11yPacer {
     if (this._timer) return false;
     const wait = this._last + this.interval - performance.now();
     if (wait <= 0) return true;
+    this._arm(later, wait);
+    return false;
+  }
+
+  /**
+   * Something the user is waiting on changed. True when it may be pushed
+   * now: nothing has gone out for `urgentInterval`, and any slower push a
+   * stream was owed is dropped, since this one takes it. False when `later`
+   * has been set to run once the floor is up, the push a slower timer was
+   * holding brought forward to it.
+   */
+  urgentReady(later) {
+    const at = this._last + this.urgentInterval;
+    const wait = at - performance.now();
+    if (wait <= 0) {
+      this.cancel();
+      return true;
+    }
+    if (this._timer && this._timerAt <= at) return false;
+    this.cancel();
+    this._arm(later, wait);
+    return false;
+  }
+
+  _arm(later, wait) {
+    this._timerAt = performance.now() + wait;
     this._timer = setTimeout(() => {
       this._timer = null;
       later();
     }, wait);
     this._timer.unref?.();
-    return false;
   }
 
   /** A push went out, paced or not: the next interval runs from here. */

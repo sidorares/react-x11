@@ -1164,6 +1164,40 @@ describe('the AT-SPI bridge', { concurrency: 1, ...needsBroker }, () => {
     }
   });
 
+  test('the focused element rewriting itself is pushed ten times a second, not per change', async () => {
+    const { startA11y } = await import('../src/a11y.js');
+    const bridge = await startA11y();
+    bridge._pacer.interval = 10_000;
+    const flush = bridge.flush;
+    let flushes = 0;
+    bridge.flush = function (...a) {
+      flushes++;
+      return flush.apply(this, a);
+    };
+    try {
+      x11Root.render(paced(['t']));
+      await settle();
+      const button = app.windows[0]._reactX11Node.children[0];
+      button.focus();
+      await settle();
+      assert.equal(bridge._focused, button);
+      flushes = 0;
+      bridge._pacer.pushed();
+      // a timer rewriting the focused control, inside the floor
+      for (let i = 0; i < 10; i++) {
+        bridge.queueProps(button);
+        await Promise.resolve();
+      }
+      await settle();
+      assert.equal(flushes, 0, 'held by the floor (src/a11ypace.js)');
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      assert.equal(flushes, 1, 'then one push, with all of them');
+    } finally {
+      bridge.flush = flush;
+      bridge._pacer.interval = 500;
+    }
+  });
+
   test("visibility: 'hidden' leaves the tree and comes back, with nothing unmounted", async () => {
     const tree = (hidden) =>
       h(
