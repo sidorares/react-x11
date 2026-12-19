@@ -709,5 +709,9 @@ What the build changed or found, against the sections above.
     2×), chose a radio button and turned the switch on. Setting
     `AXSelectedText` on the field wrote "héllo 😀 world" into it,
     surrogate pair included.
-  - **Not yet heard:** VoiceOver's own speech. Turning VoiceOver on is the
-    user's to do, and its output is the PR's record to add.
+  - **VoiceOver, by ear,** on appkit 0.41.0 and the widgets example run
+    unbundled: navigating, reading and operating the controls worked. The
+    bridge's trace shows the dormant path doing its job: one push at start,
+    dormant, woken by VoiceOver turning on, then 29 pushes of one or two
+    nodes as the cursor moved and controls changed. No word-for-word
+    transcript was kept.
