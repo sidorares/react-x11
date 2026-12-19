@@ -124,11 +124,16 @@ export function Slider({
     ? { disabled: true }
     : {
         focusable: true,
-        // the AT-SPI Value interface writes land here (Orca adjusting the
-        // slider): same clamp/quantize/emit as every other input route
+        // an AT driving the slider lands here — Orca writing the AT-SPI
+        // Value, VoiceOver's increment/decrement stepping it: the same
+        // clamp/quantize/emit as every other input route, and a step the
+        // keyboard's own arrow takes
         onAccessibilityAction: ({ action, value: next }) => {
           if (action === 'setValue' && typeof next === 'number') {
             emit(quantize(clamp(next)));
+          } else if (action === 'increment' || action === 'decrement') {
+            const by = (step || 1) * (action === 'increment' ? 1 : -1);
+            emit(quantize(clamp(value + by)));
           }
         },
         onFocus: () => setFocused(true),

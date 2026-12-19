@@ -67,8 +67,9 @@ Other variables: `REACT_X11_THREADED=0` (keep the JS on the main thread),
 [`REACT_X11_NO_STROKE_CHUNKING=1`](#stroking-a-path-with-many-subpaths) and
 [`REACT_X11_NO_SHADOW_TILES=1`](#a-shadow-from-a-tile).
 
-The `desktop` option defaults to `{ a11y: false, globalMenu: false }` here:
-AT-SPI and the D-Bus menu export have nothing to register against on a Mac.
+The `desktop` option defaults to `{ globalMenu: false }` here: the D-Bus
+menu export has nothing to register against on a Mac. `a11y` stays on, and
+means the [VoiceOver bridge](#accessibility-voiceover) rather than AT-SPI.
 The menu bar is [the system's own](#menus-the-global-menu-finally-at-home)
 regardless.
 
@@ -152,7 +153,8 @@ floor.
 - **Appearance**: dark or light, the accent, and the desktop's whole palette
   ([appearance.md](appearance.md#the-desktops-palette)).
 - **Keep-awake**: no macOS rung — `useKeepAwake()` holds nothing here.
-- **Accessibility**: none yet ([below](#not-supported-yet)).
+- **Accessibility**: VoiceOver, through `NSAccessibility`
+  ([below](#accessibility-voiceover)).
 
 ## Text
 
@@ -320,6 +322,36 @@ through the ordinary paint path, not an embedded `NSView`
   editing model.
 - Drawn content sits beside the bezels through the desktop's palette
   ([appearance.md](appearance.md#the-desktops-palette)).
+
+## Accessibility: VoiceOver
+
+VoiceOver, Voice Control, Switch Control and Accessibility Inspector read the
+app through `NSAccessibility`. What an app writes — `role`, `aria-*`,
+`announce()` — is read by the same code the AT-SPI and UI Automation bridges
+read ([accessibility.md](accessibility.md)), so the platforms cannot
+disagree about what a node is. It is on by default; `desktop: { a11y: false }`
+and `REACT_X11_A11Y=0` turn it off.
+
+- **Crosses**: roles (with their AppKit subroles and descriptions), names,
+  help text, states, frames, focus and hit testing; press, increment,
+  decrement, set value, expand and collapse, show menu and cancel as
+  VoiceOver actions; `announce()` as a VoiceOver announcement, an assertive
+  one at high priority.
+- **Text controls** answer caret and selection, line and range questions,
+  character bounds, and setting the selection or replacing a range, so
+  VoiceOver reads by character, word and line and follows typing. Offsets
+  cross in UTF-16, as AppKit counts. A `<textarea>` counts its lines as
+  laid out, soft wraps included.
+- **Tables, lists and trees** answer row, column, cell, header and
+  disclosure questions — VO-Shift-Down into a `Table` and walk it by cell —
+  over the rows that are rendered.
+- A `<popup>` is a window of its own to VoiceOver, so a menu is announced as
+  it opens and closes.
+- The bridge answers from a copy of the tree the app pushes after commits, on
+  AppKit's own thread, so VoiceOver never waits on a busy JS thread — the
+  worker mode included. Pushes are paced as
+  [accessibility.md](accessibility.md#how-often-the-bridge-speaks) describes,
+  and stop while neither VoiceOver nor any other client is reading.
 
 ## Menus: the global menu, finally at home
 
@@ -600,9 +632,6 @@ composited pixels, in the display's colour profile.
 
 ## Not supported yet
 
-- **VoiceOver**: no `NSAccessibility` bridge, and AT-SPI is off here, so a
-  Cocoa app is not reachable by assistive technology yet. Write roles and
-  labels anyway; the bridge will read them ([accessibility.md](accessibility.md)).
 - **Input methods**: no `NSTextInputClient` — no marked text, Press-and-Hold
   accents or CJK input ([events.md](events.md#input-methods)).
 - **Nested `<window>` elements** throw; a `<glarea>` is the only child

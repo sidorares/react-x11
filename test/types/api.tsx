@@ -1222,6 +1222,18 @@ function Widgets() {
           onClick={() => {}}
           focusable
         />
+        {/* an AT driving a hand-built slider: a value, or a step */}
+        <box
+          role="slider"
+          aria-valuenow={4}
+          onAccessibilityAction={({ action, value }) => {
+            const next: 'setValue' | 'increment' | 'decrement' = action;
+            void next;
+            void (value ?? 0);
+          }}
+        />
+        {/* @ts-expect-error - not an action an AT sends */}
+        <box onAccessibilityAction={(ev: { action: 'scroll' }) => void ev} />
         <canvas
           mono
           cacheKey={iconNames[0]}

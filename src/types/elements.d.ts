@@ -134,8 +134,14 @@ export type A11yRole =
 
 /** An action assistive technology asked the app to perform. */
 export interface A11yActionEvent {
-  action: 'setValue';
-  /** For `setValue`: the value the AT wants (AT-SPI `Value.CurrentValue`). */
+  /**
+   * `setValue`: the AT wrote a value (AT-SPI `Value.CurrentValue`,
+   * VoiceOver setting `AXValue`). `increment` / `decrement`: the AT asked
+   * for one step up or down (VoiceOver's VO-Shift-Up/Down) — the control
+   * knows its step, so it takes it.
+   */
+  action: 'setValue' | 'increment' | 'decrement';
+  /** For `setValue`: the value the AT wants. */
   value?: number;
 }
 

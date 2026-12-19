@@ -910,14 +910,14 @@ export async function createRoot(options = {}) {
   // reads this policy, so it has to be settled before the first await, not
   // after (src/desktopintegration.js).
   //
-  // The cocoa backend's desktop is not freedesktop's: the AT-SPI bridge and
-  // the D-Bus global menu have nothing to register against there, so they
-  // default off (their macOS replacements are their own workstream —
-  // design/macos.md). The appearance ladder stays on: its macOS rung is the
-  // one that answers. An explicit `desktop` option still wins.
+  // The cocoa backend's desktop is not freedesktop's: the D-Bus global menu
+  // has nothing to register against there, so it defaults off (the menu bar
+  // is `useGlobalMenu`'s NSMenu rung — design/macos.md). Accessibility stays
+  // on: its macOS rung is the NSAccessibility bridge the app object installs
+  // (src/cocoa/a11y.js), and so does the appearance ladder, whose macOS rung
+  // is the one that answers. An explicit `desktop` option still wins.
   setDesktopIntegration(
-    rest.desktop ??
-      (backend === 'cocoa' ? { a11y: false, globalMenu: false } : undefined),
+    rest.desktop ?? (backend === 'cocoa' ? { globalMenu: false } : undefined),
   );
   // The connection is started first, and the order is the point rather than a
   // detail. `loadLayout()` is only nominally asynchronous: instantiating the

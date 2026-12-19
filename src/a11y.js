@@ -1136,6 +1136,95 @@ export function textStateOf(node) {
   return { chars, caret: selection[1], selection, preedit: null };
 }
 
+// --------------------------------------------------------------------------
+// Text writes — what an assistive technology may do to a text control,
+// shared by every bridge so that an edit means the same thing on each
+// --------------------------------------------------------------------------
+
+const clampOffset = (offset, length) =>
+  Math.max(0, Math.min(offset | 0, length));
+
+/** A displayed-string offset as an index into the control's value. */
+function valueOffset(node, offset) {
+  const { chars } = textStateOf(node);
+  const at = clampOffset(offset, chars.length);
+  return node._valueIndex ? node._valueIndex(at) : at;
+}
+
+/** Whether an AT may write to this element's text now. */
+export function a11yTextEditable(node) {
+  if (!isTextControl(node) || node.destroyed) return false;
+  if (node.props?.disabled || node.props?.['aria-readonly'] === true) {
+    return false;
+  }
+  return acceptsTextEdits(node);
+}
+
+/**
+ * Replace `[start, end)` — in the displayed string, which is what the AT
+ * was told — with `text`. Insert, delete and set-the-lot are all this
+ * with one end moved, and a registered element answers it whole through
+ * `a11yReplaceText` rather than through five methods it would have to
+ * keep consistent with each other.
+ */
+export function a11yEditText(node, start, end, text) {
+  if (!a11yTextEditable(node)) return false;
+  const { chars: shown } = textStateOf(node);
+  const from = clampOffset(Math.min(start, end), shown.length);
+  const to = clampOffset(Math.max(start, end), shown.length);
+  if (!isNativeTextControl(node)) {
+    return node.a11yReplaceText(from, to, String(text)) !== false;
+  }
+  if (typeof node._commit !== 'function') return false;
+  const a = valueOffset(node, from);
+  const b = valueOffset(node, to);
+  const chars = node._chars();
+  const insert = Array.from(String(text));
+  chars.splice(a, b - a, ...insert);
+  node._commit(chars, a + insert.length);
+  return true;
+}
+
+/** Select `[start, end)` of the displayed string, `end` being where the
+ * caret goes. Legitimate on a read-only element too — caret browsing
+ * through a document is a read, not an edit. */
+export function a11ySetTextSelection(node, start, end) {
+  if (node.destroyed) return false;
+  if (typeof node.a11ySetSelection === 'function') {
+    const { chars } = textStateOf(node);
+    return (
+      node.a11ySetSelection(
+        clampOffset(start, chars.length),
+        clampOffset(end, chars.length),
+      ) !== false
+    );
+  }
+  if (!isNativeTextControl(node)) return false;
+  node._anchor = valueOffset(node, start);
+  node._caret = valueOffset(node, end);
+  node._repaint?.();
+  return true;
+}
+
+/** A code-point offset into `chars` as a UTF-16 one — what NSString and
+ * every other UTF-16 platform string counts in. */
+export function utf16Offset(chars, offset) {
+  let n = 0;
+  const end = Math.min(offset, chars.length);
+  for (let i = 0; i < end; i++) n += chars[i].length;
+  return n;
+}
+
+/** The reverse: the code point a UTF-16 offset falls in (or after). */
+export function codePointOffset(chars, offset16) {
+  let n = 0;
+  for (let i = 0; i < chars.length; i++) {
+    if (n >= offset16) return i;
+    n += chars[i].length;
+  }
+  return chars.length;
+}
+
 /**
  * Whether a `[offset, offset + length)` code-point range lies inside the
  * composition of a `textStateOf` state — the question that separates a

@@ -80,6 +80,9 @@ function sameField(x, y) {
  *     ownsSurface?(node),     // a node below a toplevel that is a native
  *                             // window of its own (a Cocoa popup); its
  *                             // subtree is pushed there, not inline
+ *     childrenOf?(node, kids) -> kids,  // the children the platform shows:
+ *                             // fewer where a control's content is
+ *                             // presentational (a Cocoa button's label)
  *     update(surface, { win, rootId, rootChildren, focusedId, nodes, removed }),
  *     focusChanged(surface, id),
  *     announce(surface, text, polite) -> boolean,
@@ -160,7 +163,8 @@ export class A11yMirror {
     if (before) {
       for (const surface of before) {
         if (reached.has(surface)) continue;
-        for (const id of this._surfaceIds.get(surface) ?? []) this._sent.delete(id);
+        for (const id of this._surfaceIds.get(surface) ?? [])
+          this._sent.delete(id);
         this._surfaceIds.delete(surface);
         this._pushed.delete(surface);
       }
@@ -175,7 +179,7 @@ export class A11yMirror {
     const ctx = { surface, win: top };
     const owns = this.adapter.ownsSurface;
 
-    const childrenOf = (node) =>
+    const split = (node) =>
       a11yChildren(node).filter((kid) => {
         if (owns && owns(kid)) {
           pending.push(kid);
@@ -183,13 +187,32 @@ export class A11yMirror {
         }
         return true;
       });
+    // What the adapter leaves out is not walked, but a surface of its own
+    // below it still is: a Select's menu is a popup inside a pruned control.
+    const surfacesIn = (node) => {
+      for (const kid of split(node)) surfacesIn(kid);
+    };
+    const childrenOf = (node) => {
+      const kids = split(node);
+      const shown = this.adapter.childrenOf?.(node, kids) ?? kids;
+      if (shown !== kids) {
+        for (const kid of kids) if (!shown.includes(kid)) surfacesIn(kid);
+      }
+      return shown;
+    };
 
     const visit = (node, parentId) => {
       const id = this.idOf(node);
       seen.add(id);
       const kids = childrenOf(node);
       const childIds = kids.map((kid) => this.idOf(kid));
-      const snapshot = this.adapter.snapshotOf(node, id, parentId, childIds, ctx);
+      const snapshot = this.adapter.snapshotOf(
+        node,
+        id,
+        parentId,
+        childIds,
+        ctx,
+      );
       if (!sameSnapshot(this._sent.get(id), snapshot)) {
         this._sent.set(id, snapshot);
         nodes.push(snapshot);
@@ -290,14 +313,17 @@ export class A11yMirror {
       ) {
         continue;
       }
-      for (const s of this._surfacesOf.get(win) ?? [surface]) this._pushed.add(s);
+      for (const s of this._surfacesOf.get(win) ?? [surface])
+        this._pushed.add(s);
       this._pushed.add(surface);
       this._push(win);
     }
   }
 
   _anyActive(win) {
-    for (const surface of this._surfacesOf.get(win) ?? [this.adapter.surfaceOf(win)]) {
+    for (const surface of this._surfacesOf.get(win) ?? [
+      this.adapter.surfaceOf(win),
+    ]) {
       if (surface && this.adapter.active(surface)) return true;
     }
     return false;
@@ -362,7 +388,11 @@ export class A11yMirror {
     for (let i = 0; root && i < 64; i++) {
       if (this.toplevels.includes(root)) return root;
       // a popup's root is itself; it lives under a drawn node of its owner
-      root = root.parent ? (root.parent.isWindow ? root.parent : root.parent.root) : null;
+      root = root.parent
+        ? root.parent.isWindow
+          ? root.parent
+          : root.parent.root
+        : null;
     }
     return null;
   }
@@ -429,7 +459,8 @@ export class A11yMirror {
       this.toplevels.splice(at, 1);
       this._dirty.delete(win);
       for (const surface of this._surfacesOf.get(win) ?? []) {
-        for (const id of this._surfaceIds.get(surface) ?? []) this._sent.delete(id);
+        for (const id of this._surfaceIds.get(surface) ?? [])
+          this._sent.delete(id);
         this._surfaceIds.delete(surface);
         this._pushed.delete(surface);
       }
