@@ -668,6 +668,23 @@ What the build changed or found, against the sections above.
   one turn both see the props from before either one committed. VoiceOver
   sends one per keypress, so this only matters to a test, which has to
   settle between them.
+- **Nobody listening costs nothing; a focused stream is floored.** Measured
+  on the widget gallery plus a label re-rendering every commit, through the
+  fake bridge with the hooks installed for real:
+  - With nobody listening, the gate skipped every push after the first, yet a
+    commit still cost 1.73 ms against 1.57 ms with no bridge. `propsChanged`
+    fires for every host node React re-applies props to, and each call
+    climbed to its toplevel and checked focus. So the mirror now goes
+    dormant once every window has its first push and a flush finds nobody to
+    tell (`_sleep`). It takes the per-node hooks off, and the first push
+    after waking walks every window. The cost went to 1.39 ms against 1.40.
+  - A change to the focused element skipped the pacer entirely. A focused
+    field rewritten every 10 ms with a listener was 55 walks and 55 pushes
+    in 600 ms. `URGENT_A11Y_INTERVAL` (100 ms, in src/a11ypace.js, shared
+    with the AT-SPI bridge) floors that path, and it is now 6-7 walks: the
+    first change at once, then ten a second.
+  - Unfocused, a 100 Hz commit stream was already 1-2 pushes in 600 ms with
+    a listener, and none without.
 - **A control's content is presentational.** The first build mirrored a
   button's label and a slider's canvas as children, as the AT-SPI tree has
   them. Accessibility Inspector's point inspection then landed on "Press me,

@@ -415,6 +415,10 @@ platform update on every commit:
 - **What the user is waiting on is pushed at once, whatever the interval:**
   focus moving, an announcement, and a change to the focused element itself,
   such as the characters typed into it or its toggled state.
+- **A focused element that keeps changing is pushed ten times a second.** A
+  value a drag moves, or a field a timer rewrites every frame, is heard at
+  once on its first change and then at most every 100 ms, each push carrying
+  the latest state. A commit per frame never becomes a push per frame.
 - **Reads are never paced** (AT-SPI). A call from an AT first flushes
   whatever the pacer is holding, so every object and interface it asks
   about is as the tree has it now. Only the unsolicited signals wait.
@@ -444,11 +448,14 @@ calls in.
 - **A registry that cannot say who listens** is taken to have someone
   listening, as GTK 4 does with one it cannot ask.
 
-On **Cocoa** the listener is VoiceOver itself, which macOS reports as on or
-off, or any process that read the window's accessibility in the last five
-seconds — Accessibility Inspector, Voice Control, a UI test runner. With
-neither, pushes stop after the first, which keeps the tree answerable, and
-the first read after a quiet spell brings the copy up to date at once.
+On **Cocoa** and **win32** the listener is a client that read the window in
+the last five seconds — VoiceOver, Narrator, Voice Control, Accessibility
+Inspector, a UI test runner — and on Cocoa also VoiceOver being on, which
+macOS reports. With none, each window gets one push, which keeps its tree
+answerable. After that the bridge **goes dormant**: it unhooks itself from
+the render path, so a commit costs what it costs with no bridge at all. The
+first read after a quiet spell (VoiceOver turning on reads at once) wakes it
+and brings the copy up to date, with everything that changed while it slept.
 
 ## For component libraries
 
