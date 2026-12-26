@@ -124,6 +124,7 @@ export class TextAreaNode extends TextInputNode {
     if (!hit) return super.defaultMouseDown(ev);
     if (hit === 'thumb') {
       this._barGrab = ny - bar.thumbStart;
+      this._leaveCaret();
       ev.capturePointer();
       return;
     }
@@ -151,6 +152,7 @@ export class TextAreaNode extends TextInputNode {
   }
 
   _scrollTo(y, bar) {
+    this._leaveCaret();
     const next = Math.min(Math.max(0, y), bar.range);
     if (next === this._scrollY) return;
     this._scrollY = next;
@@ -162,6 +164,8 @@ export class TextAreaNode extends TextInputNode {
     super(props, app, 'textarea');
     this._scrollY = 0;
     this._goalX = null;
+    // where the caret was when the view last went to it (`_followCaret`)
+    this._followed = null;
   }
 
   /** One line of the value: the font's natural line box, times the
@@ -433,6 +437,9 @@ export class TextAreaNode extends TextInputNode {
    * across from the start edge, as `_scrollX` does, so it is turned round
    * for a field that reads right to left. */
   _scrollByDevice(dx, dy) {
+    // a caret moved in the same turn is shown first and scrolled from, or
+    // the paint would show it over this scroll
+    this._followCaret();
     let moved = false;
     if (dy) {
       const next = Math.min(
@@ -457,6 +464,70 @@ export class TextAreaNode extends TextInputNode {
     }
     // an inner scroll moves pixels only inside the field's own clip
     if (moved) this.root?.invalidate(false, this, 'scroll');
+  }
+
+  /** Where the caret stands, by everything that can move it: its index, the
+   * text, its place in the layout and the box it is shown in. Null before
+   * there is a box. */
+  _caretPlace() {
+    const layout = this._valueLayout();
+    const { width, height } = this.contentBox();
+    if (!layout || width <= 0 || height <= 0) return null;
+    const pos = layout.caretPosition(this._displayIndex(this._caret));
+    const text = this._displayValue();
+    return [this._caret, text, pos.x, pos.y, pos.height, width, height];
+  }
+
+  /**
+   * Bring the caret into view, where it has moved since the view last went
+   * to it, and only while focused — the caret starts at the end of the
+   * value, so chasing it unconditionally opened a textarea already scrolled
+   * past its first lines. Not at every paint: a scroll is a paint, so a
+   * wheel or a `scrollBy` over a focused field was undone by its own frame.
+   * Unlike `<textinput>` this does not reset the offset when focus leaves: a
+   * textarea scrolls on the wheel and has a scrollbar, so where it is
+   * scrolled to is the reader's business until the caret next moves.
+   */
+  _followCaret() {
+    if (!this._focused) return;
+    const place = this._caretPlace();
+    if (!place || this._followed?.every((v, i) => v === place[i])) return;
+    this._followed = place;
+    const layout = this._valueLayout();
+    const content = this.contentBox();
+    const [, , x, y, lineHeight] = place;
+    if (y + lineHeight - this._scrollY > content.height) {
+      this._scrollY = y + lineHeight - content.height;
+    }
+    if (y - this._scrollY < 0) this._scrollY = y;
+    // Across, for a field that does not wrap, as `<textinput>` does
+    if (this._nowrap()) {
+      const at = this._blockX(layout, content) - content.x + x;
+      const limit = content.width - CARET_RESERVE * this.scale;
+      let shift = this._scrollShift();
+      if (at > limit) shift -= at - limit;
+      if (at < 0) shift -= at;
+      this._scrollX = this.direction === 'rtl' ? shift : -shift;
+    }
+  }
+
+  /** Leave the view where it is, for a press on the bar: the press is also
+   * what focuses the field, and must not send it to the caret. */
+  _leaveCaret() {
+    this._followed = this._caretPlace();
+  }
+
+  /** A key that asks for the caret shows it, moved or not: Up on the first
+   * line of a field scrolled away from it. */
+  _moveCaret(index, extend) {
+    this._followed = null;
+    super._moveCaret(index, extend);
+  }
+
+  /** The next focus shows the caret again, wherever the view was left. */
+  defaultBlur() {
+    this._followed = null;
+    super.defaultBlur();
   }
 
   /** Visual lines that fit in the viewport — one Page keypress worth. */
@@ -568,44 +639,17 @@ export class TextAreaNode extends TextInputNode {
     if (content.width <= 0 || content.height <= 0) return;
     const isEmpty = this._displayValue().length === 0;
 
-    // Keep the caret line inside the viewport, and only while focused — the
-    // caret starts at the end of the value, so chasing it unconditionally
-    // opened a textarea already scrolled past its first lines. Unlike
-    // <textinput> this does not reset the offset when focus leaves: a
-    // textarea scrolls on the wheel and has a scrollbar, so where an
-    // unfocused one is scrolled to is the reader's business.
     const pos = layout.caretPosition(this._displayIndex(this._caret));
-    if (this._focused) {
-      if (pos.y + pos.height - this._scrollY > content.height) {
-        this._scrollY = pos.y + pos.height - content.height;
-      }
-      if (pos.y - this._scrollY < 0) {
-        this._scrollY = pos.y;
-      }
-    }
-    this._scrollY = Math.min(
-      this._scrollY,
-      Math.max(0, layout.height - content.height),
+    this._followCaret();
+    // what is left holds wherever the scroll came from: no further than the
+    // text reaches, and across only in a field that does not wrap
+    this._scrollY = Math.max(
+      0,
+      Math.min(this._scrollY, layout.height - content.height),
     );
-    this._scrollY = Math.max(0, this._scrollY);
-    // Across, for a field that does not wrap: the caret is kept in view
-    // while focused, as `<textinput>`'s is, and the scroll is otherwise
-    // left where it was, as the one down is.
-    if (!this._nowrap()) this._scrollX = 0;
-    else {
-      if (this._focused) {
-        const at = this._blockX(layout, content) - content.x + pos.x;
-        const limit = content.width - CARET_RESERVE * this.scale;
-        let shift = this._scrollShift();
-        if (at > limit) shift -= at - limit;
-        if (at < 0) shift -= at;
-        this._scrollX = this.direction === 'rtl' ? shift : -shift;
-      }
-      this._scrollX = Math.min(
-        Math.max(0, this._scrollX),
-        this._maxScrollXArea(layout),
-      );
-    }
+    this._scrollX = this._nowrap()
+      ? Math.min(Math.max(0, this._scrollX), this._maxScrollXArea(layout))
+      : 0;
 
     ctx.save();
     ctx.beginPath();
