@@ -1522,7 +1522,9 @@ on Cocoa) fires `onSubmit`, and with no `onSubmit` is left to a shortcut, as
 Alt+Enter and Super+Enter are except on Cocoa
 ([events.md](events.md#accelerators)). Up/Down move between visual lines
 keeping a goal column, Home/End go to the ends of the visual line, selection
-spans lines, and the view scrolls to follow the caret (and with the wheel).
+spans lines, and the view scrolls to follow the caret when it moves. The
+wheel, the bar and `scrollBy` on the ref scroll it too, focused or not, and it
+stays there until the caret or the text next changes.
 On Cocoa ⌘←/→ are Home/End, ⌘↑/↓ go to the ends of the value and ⌥↑/↓ to
 the ends of a paragraph ([events.md](events.md#primary-modifier)). A field
 whose text fits passes the wheel out to the pane or window behind it, as a
