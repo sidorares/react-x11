@@ -231,6 +231,12 @@ node --import react-x11/cocoa-main app.js
 bun --preload react-x11/cocoa-main app.jsx
 ```
 
+Under `--import`, Node 26.14 and later no longer say whether an import is part
+of the app's start, so react-x11 reads the entry: the app moves if the entry,
+or a relative module it imports statically, imports `react-x11`. An app that
+reaches it only through a package stays on the main thread; start it with the
+launcher above.
+
 The app **stays on the main thread**, with the pump, off macOS; with
 `REACT_X11_THREADED=0` or `REACT_X11_BACKEND=x11`; in a REPL or under `-e`;
 in a single executable (a Node SEA, `bun build --compile`); in a `<Frame>`
