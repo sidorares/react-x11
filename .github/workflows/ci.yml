@@ -20,7 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [20, 22, 24]
+        # Node 20, past its end of life and still in `engines`, has the
+        # smoke job alone.
+        node-version: [22, 24, 26]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -32,6 +34,21 @@ jobs:
       # file it was in: the tap reporter buffers per file and prints nothing
       # for the one that never finished.
       - run: npm test -- --test-reporter=spec
+
+  # The oldest Node `engines` admits, held to less than the suite: it
+  # installs, the entry points import and a window renders.
+  smoke:
+    name: smoke (20)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: node scripts/smoke.mjs
 
   # The protocol-efficiency gate: every scenario in scripts/bench/protocol.js
   # runs against the in-process X server and its requests, bytes, composite
