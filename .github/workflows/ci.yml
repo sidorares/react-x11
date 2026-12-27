@@ -37,6 +37,18 @@ jobs:
 
   # The oldest Node `engines` admits, held to less than the suite: it
   # installs, the entry points import and a window renders.
+  diag:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        v: ['26.13.0', '26.15.0']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.v }}
+      - run: node scripts/diag-late.mjs
+
   smoke:
     name: smoke (20)
     runs-on: ubuntu-latest
