@@ -113,7 +113,7 @@
     "ical.js": "^2.2.1",
     "image-in-browser": "^3.6.0",
     "linebreak": "^2.2.0",
-    "ntk": "^8.30.5",
+    "ntk": "^8.33.1",
     "react-reconciler": "^0.34.0",
     "yoga-layout": "^3.2.1"
   },
