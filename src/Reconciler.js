@@ -191,6 +191,13 @@ function notAtRoot(type) {
   return err;
 }
 
+/** The React root container a host fiber belongs to, for per-root error handlers. */
+function rootContainerOf(fiber) {
+  let current = fiber;
+  while (current?.return) current = current.return;
+  return current?.stateNode ?? null;
+}
+
 const HostConfig = {
   supportsMutation: true,
   supportsPersistence: false,
@@ -420,6 +427,12 @@ const HostConfig = {
       }
     }
     node._reactFiber = internalHandle;
+    // Windows and popups are the roots the nodes below them point at, so the
+    // React container only has to be remembered here (errors.js reaches it
+    // through node.root); a nested node costs no extra property.
+    if (node.kind === 'window' || node.kind === 'popup') {
+      node._errorContainer = rootContainerOf(internalHandle);
+    }
     return node;
   },
 
@@ -1032,7 +1045,7 @@ export async function createRoot(options = {}) {
   // A throw from an event handler has no React on the stack, so it never
   // reaches the container above — the root's handler is reached through the
   // container instead, which is what the nodes carry.
-  if (rest.onUncaughtError) setErrorHandler(app, rest.onUncaughtError);
+  if (rest.onUncaughtError) setErrorHandler(container, rest.onUncaughtError);
 
   let unmounted = false;
   if (onDisconnect) watchConnection(app, onDisconnect, () => unmounted);
@@ -1138,7 +1151,7 @@ export async function createRoot(options = {}) {
       unmounted = true;
       Renderer.updateContainerSync(null, container, null, null);
       Renderer.flushSyncWork();
-      if (rest.onUncaughtError) setErrorHandler(app, null);
+      if (rest.onUncaughtError) setErrorHandler(container, null);
       stopAppearance();
       endCompositing(app);
       endScreens(app);

@@ -175,3 +175,59 @@ test('the root handler is dropped on unmount, so the default comes back', async 
 
   await second.unmount();
 });
+
+test('two roots sharing an app keep their own handler overrides', async () => {
+  const app = app0();
+  const caughtA = [];
+  const caughtB = [];
+  const rootA = await createRoot({
+    app,
+    onUncaughtError: (error) => caughtA.push(error.message),
+  });
+  const rootB = await createRoot({
+    app,
+    onUncaughtError: (error) => caughtB.push(error.message),
+  });
+  const tree = (label) =>
+    h(
+      'window',
+      { width: 100, height: 60 },
+      h('box', {
+        style: { width: 40, height: 20 },
+        onClick: () => {
+          throw new Error(label);
+        },
+      }),
+    );
+  rootA.render(tree('from A'));
+  rootB.render(tree('from B'));
+  await tick();
+  const [winA, winB] = app.windows;
+
+  const errors = await captured(async () => {
+    pressButton(winA, 10, 10);
+    pressButton(winB, 10, 10);
+    await tick();
+  });
+  assert.deepStrictEqual(caughtA, ['from A']);
+  assert.deepStrictEqual(caughtB, ['from B']);
+  assert.deepStrictEqual(
+    errors,
+    [],
+    'neither root fell through to the default',
+  );
+
+  await rootB.unmount();
+  const errorsAfterUnmount = await captured(async () => {
+    pressButton(winA, 10, 10);
+    await tick();
+  });
+  assert.deepStrictEqual(
+    caughtA,
+    ['from A', 'from A'],
+    'root A keeps its handler after root B unmounts',
+  );
+  assert.deepStrictEqual(errorsAfterUnmount, []);
+
+  await rootA.unmount();
+});

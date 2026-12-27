@@ -14,12 +14,18 @@
  */
 export const NOT_IN_WINDOW = 'NOT_IN_WINDOW';
 
-// container -> the root's onUncaughtError, when it set one
+// React root container -> the root's onUncaughtError, when it set one
 const perContainer = new WeakMap();
 
 export function setErrorHandler(container, fn) {
   if (fn) perContainer.set(container, fn);
   else perContainer.delete(container);
+}
+
+/** The root handler is reached through the host node's React root container. */
+function rootHandlerOf(node) {
+  const container = node?._errorContainer ?? node?.root?._errorContainer;
+  return container ? perContainer.get(container) : undefined;
 }
 
 /** The component that rendered this node, which is the name worth printing
@@ -48,7 +54,7 @@ function markFailed() {
 export function reportHandlerError(node, handler, error) {
   const element = node?.kind ? `<${node.kind}>` : '(unknown)';
   const owner = ownerName(node);
-  const custom = node?.app && perContainer.get(node.app);
+  const custom = rootHandlerOf(node);
   if (custom) {
     custom(error, {
       componentStack: owner ? `\n    in ${owner}` : undefined,
@@ -77,7 +83,7 @@ export function reportHandlerError(node, handler, error) {
 export function reportLayoutError(node, what, error, consequence) {
   const element = node?.kind ? `<${node.kind}>` : '(unknown)';
   const owner = ownerName(node);
-  const custom = node?.app && perContainer.get(node.app);
+  const custom = rootHandlerOf(node);
   if (custom) {
     custom(error, {
       componentStack: owner ? `\n    in ${owner}` : undefined,
