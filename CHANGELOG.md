@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.18.0](https://github.com/sidorares/react-x11/compare/v3.17.0...v3.18.0) (2026-12-28)
+
+
+### Features
+
+* break lines by Unicode 18 rules, with linebreak 2 ([#1124](https://github.com/sidorares/react-x11/issues/1124)) ([60cc228](https://github.com/sidorares/react-x11/commit/60cc22873b4c5b2a5b21920922958655a3bc5808))
+
+
+### Bug Fixes
+
+* **cocoa:** move an app started under --import onto the worker on Node 26.14, and test on Node 26 ([#1147](https://github.com/sidorares/react-x11/issues/1147)) ([a6a7576](https://github.com/sidorares/react-x11/commit/a6a7576330644cf54056e7d4883f538a8a846201))
+* the development style check keeps no object it was handed ([#1153](https://github.com/sidorares/react-x11/issues/1153)) ([ee5cf33](https://github.com/sidorares/react-x11/commit/ee5cf33dd582ccf20e82776f82bdf555d9589f4f))
+
 ## [3.17.0](https://github.com/sidorares/react-x11/compare/v3.16.2...v3.17.0) (2026-12-19)
 
 
