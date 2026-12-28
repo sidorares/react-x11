@@ -2493,7 +2493,11 @@ function layoutRefusal(key, value) {
     return error;
   }
   if (typeof value === 'number') taken.add(NUMBERS);
-  else if (taken.size < TAKEN_MAX) taken.add(value);
+  // strings alone: a `position` written with its options is an object, which
+  // holds whatever the app put in it, and one kept here is kept for good
+  else if (typeof value === 'string' && taken.size < TAKEN_MAX) {
+    taken.add(value);
+  }
   return null;
 }
 
