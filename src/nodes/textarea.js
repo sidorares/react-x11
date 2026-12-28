@@ -14,13 +14,17 @@ import {
   primaryModifierHeld,
 } from '../keysyms.js';
 import {
+  SCROLLBAR_WIDTH,
   scrollbarGeometry,
   scrollbarHit,
   paintScrollbarThumb,
+  along,
 } from './scrollbars.js';
-import { lineHeightOf } from '../styles.js';
+import { callHandler } from '../errors.js';
+import { alignmentOf, lineHeightOf } from '../styles.js';
 import { installMethods } from './install.js';
 import { cutLine, overflowMark } from './fieldoverflow.js';
+import { brokenAfterSpaces, keptAtLineEnds } from './fieldspaces.js';
 import { rangeBands } from './text.js';
 import { CARET_WIDTH, CARET_RESERVE, TextInputNode } from './textinput.js';
 import { TextAreaKeys } from './textkeys.js';
@@ -111,36 +115,46 @@ export class TextAreaNode extends TextInputNode {
   }
 
   /**
-   * The bar takes the press before the caret does — otherwise grabbing the
+   * A bar takes the press before the caret does — otherwise grabbing the
    * thumb would drop the caret into whatever text sits behind it and start
    * a selection drag.
    */
   defaultMouseDown(ev) {
-    const bar = this._scrollbar();
     // device coordinates against device bar geometry, as in Scrollable
     const nx = ev.nativeEvent?.x ?? ev.x * this.scale;
     const ny = ev.nativeEvent?.y ?? ev.y * this.scale;
-    const hit = scrollbarHit(bar, nx, ny);
-    if (!hit) return super.defaultMouseDown(ev);
-    if (hit === 'thumb') {
-      this._barGrab = ny - bar.thumbStart;
-      this._leaveCaret();
-      ev.capturePointer();
+    for (const bar of this._scrollbars()) {
+      const hit = scrollbarHit(bar, nx, ny);
+      if (!hit) continue;
+      const at = along(bar, nx, ny);
+      if (hit === 'thumb') {
+        this._barGrab = { axis: bar.axis, by: at - bar.thumbStart };
+        this._leaveCaret();
+        ev.capturePointer();
+        return;
+      }
+      const box = this.contentBox();
+      const page = bar.axis === 'x' ? box.width : box.height;
+      // towards the track's start, which a bar that runs from the right
+      // counts up to
+      const back = at < bar.thumbStart !== bar.reversed;
+      const from = bar.axis === 'x' ? this._scrollX : this._scrollY;
+      this._scrollTo(from + (back ? -page : page), bar);
       return;
     }
-    const page = this.contentBox().height;
-    this._scrollTo(this._scrollY + (ny < bar.thumbStart ? -page : page), bar);
+    super.defaultMouseDown(ev);
   }
 
   defaultMouseDrag(ev) {
-    if (this._barGrab == null) return super.defaultMouseDrag(ev);
-    const bar = this._scrollbar();
+    const grab = this._barGrab;
+    if (grab == null) return super.defaultMouseDrag(ev);
+    const bar = this._scrollbar(grab.axis);
     if (!bar || bar.travel <= 0) return;
+    const nx = ev.nativeEvent?.x ?? ev.x * this.scale;
     const ny = ev.nativeEvent?.y ?? ev.y * this.scale;
-    this._scrollTo(
-      ((ny - this._barGrab - bar.trackStart) / bar.travel) * bar.range,
-      bar,
-    );
+    const moved = along(bar, nx, ny) - grab.by - bar.trackStart;
+    const by = bar.reversed ? bar.travel - moved : moved;
+    this._scrollTo((by / bar.travel) * bar.range, bar);
   }
 
   defaultMouseUp(ev) {
@@ -151,18 +165,49 @@ export class TextAreaNode extends TextInputNode {
     super.defaultMouseUp(ev);
   }
 
-  _scrollTo(y, bar) {
+  _scrollTo(to, bar) {
     this._leaveCaret();
-    const next = Math.min(Math.max(0, y), bar.range);
-    if (next === this._scrollY) return;
-    this._scrollY = next;
+    const next = Math.min(Math.max(0, to), bar.range);
+    if (next === (bar.axis === 'x' ? this._scrollX : this._scrollY)) return;
+    if (bar.axis === 'x') this._scrollX = next;
+    else this._scrollY = next;
     // an inner scroll moves pixels only inside the field's own clip
     this.root?.invalidate(false, this, 'scroll');
+    this._reportScroll();
+  }
+
+  /**
+   * `onScroll`, a scrolling box's, for the offsets in force, where they are
+   * not the ones it last heard: as a wheel, a bar or a call moves them, and
+   * once the paint is over for those a paint moved, following the caret or
+   * keeping to a text that shrank.
+   */
+  _reportScroll() {
+    const x = this._scrollX;
+    const y = this._scrollY;
+    const [wasX, wasY] = this._reportedScroll;
+    if (x === wasX && y === wasY) return;
+    this._reportedScroll = [x, y];
+    const notify = this.props.onScroll;
+    if (this.destroyed || !notify) return;
+    const s = this.scale;
+    const { width, height } = this.contentBox();
+    const layout = this._valueLayout();
+    callHandler(this, 'onScroll', notify, {
+      scrollX: x / s,
+      scrollY: y / s,
+      contentWidth: Math.max(width, this._extentX(layout)) / s,
+      contentHeight: Math.max(height, layout?.height ?? 0) / s,
+      viewportWidth: width / s,
+      viewportHeight: height / s,
+    });
   }
 
   constructor(props, app) {
     super(props, app, 'textarea');
     this._scrollY = 0;
+    // the offsets `onScroll` was last told
+    this._reportedScroll = [0, 0];
     this._goalX = null;
     // where the caret was when the view last went to it (`_followCaret`)
     this._followed = null;
@@ -246,7 +291,7 @@ export class TextAreaNode extends TextInputNode {
   /** The layout options every text of the field is wrapped with. */
   _wrappedOptions() {
     const direction = this.direction;
-    const align = this.style.textAlign ?? 'start';
+    const { align, justify } = alignmentOf(this.style.textAlign);
     // A wrapped field *has* a container, so — unlike `<textinput>` — the
     // alignment is ntk's to apply: every line is placed inside the box it
     // wrapped to, and `start` is resolved against the base direction, which
@@ -273,7 +318,40 @@ export class TextAreaNode extends TextInputNode {
         : Math.max(0, width - CARET_RESERVE * this.scale);
     // its lines spaced as a `<text>`'s are (`_lineHeight`)
     const lineHeight = lineHeightOf(this.style.lineHeight);
-    return { maxWidth, align, direction, lineHeight };
+    return {
+      maxWidth,
+      align,
+      direction,
+      lineHeight,
+      ...(justify && maxWidth !== undefined ? { justify } : null),
+    };
+  }
+
+  /**
+   * One layout of `text` in `color` as the field sets it, its spaces the
+   * ones CSS keeps (`fieldspaces.js`): in a field that does not wrap
+   * (`white-space: pre`) a line's last spaces take room, which the engines
+   * leave out of a line's width, and under `whiteSpaceCollapse:
+   * 'break-spaces'` every space does, with a place to break after each.
+   */
+  _layOutText(text, color) {
+    const fonts = this.app.fonts;
+    const s = this.resolvedTextStyle();
+    const options = this._wrappedOptions();
+    const set = (laid) =>
+      fonts.layout([{ text: laid, ...s, color }], s, options);
+    if (this._nowrap()) return set(keptAtLineEnds(text));
+    if (this.style.whiteSpaceCollapse === 'break-spaces') {
+      return brokenAfterSpaces(text, set);
+    }
+    return set(text);
+  }
+
+  /** What a layout of the field's text is found by, but for the text. */
+  _layoutKey() {
+    const s = this.resolvedTextStyle();
+    const o = this._wrappedOptions();
+    return `${o.maxWidth}|${this._nowrap()}|${this.style.whiteSpaceCollapse}|${o.justify}|${s.family}|${s.size}|${s.weight}|${s.style}|${o.direction}|${o.align}|${o.lineHeight}|${s.letterSpacing}|${JSON.stringify(s.features ?? null)}`;
   }
 
   /** One wrapped layout of `text` in `color`, cached per (text, style,
@@ -282,13 +360,11 @@ export class TextAreaNode extends TextInputNode {
   _wrappedLayout(text, color) {
     const fonts = this.app?.fonts;
     if (!fonts) return null;
-    const s = this.resolvedTextStyle();
-    const options = this._wrappedOptions();
-    const key = `${options.maxWidth}|${color}|${text}|${s.family}|${s.size}|${s.weight}|${s.style}|${options.direction}|${options.align}|${options.lineHeight}|${s.letterSpacing}|${JSON.stringify(s.features ?? null)}`;
+    const key = `${color}|${text}|${this._layoutKey()}`;
     const cache = (this._wrappedCache ??= new Map());
     let layout = cache.get(key);
     if (!layout) {
-      layout = fonts.layout([{ text, ...s, color }], s, options);
+      layout = this._layOutText(text, color);
       // the newest two: the value's and the placeholder's
       if (cache.size >= 2) cache.delete(cache.keys().next().value);
       cache.set(key, layout);
@@ -323,7 +399,7 @@ export class TextAreaNode extends TextInputNode {
     let offset;
     if (overflowing) offset = rtl ? free : 0;
     else {
-      let align = this.style.textAlign ?? 'start';
+      let { align } = alignmentOf(this.style.textAlign);
       if (align === 'start') align = rtl ? 'right' : 'left';
       else if (align === 'end') align = rtl ? 'left' : 'right';
       offset = align === 'right' ? free : align === 'center' ? free / 2 : 0;
@@ -339,6 +415,16 @@ export class TextAreaNode extends TextInputNode {
       0,
       layout.width - (this.contentBox().width - CARET_RESERVE * this.scale),
     );
+  }
+
+  /** How far across the field's text reaches, the caret's reserve with it
+   * where it is wider than the box: what the bar along it runs over. */
+  _extentX(layout = this._valueLayout()) {
+    if (!layout) return 0;
+    const { width } = this.contentBox();
+    return layout.width > width
+      ? width + this._maxScrollXArea(layout)
+      : layout.width;
   }
 
   /**
@@ -464,6 +550,7 @@ export class TextAreaNode extends TextInputNode {
     }
     // an inner scroll moves pixels only inside the field's own clip
     if (moved) this.root?.invalidate(false, this, 'scroll');
+    this._reportScroll();
   }
 
   /** Where the caret stands, by everything that can move it: its index, the
@@ -608,25 +695,35 @@ export class TextAreaNode extends TextInputNode {
     return super._editKeyDown(ev);
   }
 
-  /** Thumb for the vertical overflow, same look as a scroll box's. */
-  _paintScrollbar(ctx, layout) {
-    const bar = this._scrollbar(layout);
-    if (bar) paintScrollbarThumb(ctx, bar, this.props.scrollbarColor);
-  }
-
-  _scrollbar(layout = this._valueLayout()) {
-    if (this.props.scrollbar === false || !layout) return null;
+  /** The bar for what overflows on an axis, the same look as a scroll
+   * box's: down the side, or along the bottom of a field that does not
+   * wrap. Null where nothing overflows, or `scrollbar` leaves it out. */
+  _scrollbar(axis = 'y', layout = this._valueLayout()) {
+    const shown = this.props.scrollbar ?? true;
+    if (!layout || (shown !== true && shown !== axis)) return null;
     const box = this.contentBox();
+    const x = this._nowrap() ? this._extentX(layout) : 0;
+    const both = shown === true && layout.height > box.height && x > box.width;
+    const horizontal = axis === 'x';
     return scrollbarGeometry({
-      axis: 'y',
-      start: box.y,
-      viewport: box.height,
-      content: layout.height,
-      across: box.x,
-      crossSize: box.width,
-      scroll: this._scrollY,
+      axis,
+      start: horizontal ? box.x : box.y,
+      viewport: horizontal ? box.width : box.height,
+      content: horizontal ? x : layout.height,
+      across: horizontal ? box.y : box.x,
+      crossSize: horizontal ? box.height : box.width,
+      scroll: horizontal ? this._scrollX : this._scrollY,
+      // out of each other's corner
+      shorten: both ? (SCROLLBAR_WIDTH + 2) * this.scale : 0,
+      direction: horizontal ? this.direction : 'ltr',
       scale: this.scale,
     });
+  }
+
+  _scrollbars(layout) {
+    return [this._scrollbar('y', layout), this._scrollbar('x', layout)].filter(
+      Boolean,
+    );
   }
 
   paintContent(ctx) {
@@ -650,6 +747,11 @@ export class TextAreaNode extends TextInputNode {
     this._scrollX = this._nowrap()
       ? Math.min(Math.max(0, this._scrollX), this._maxScrollXArea(layout))
       : 0;
+    const [toldX, toldY] = this._reportedScroll;
+    if (this._scrollX !== toldX || this._scrollY !== toldY) {
+      // no application code inside a paint
+      queueMicrotask(() => this._reportScroll());
+    }
 
     ctx.save();
     ctx.beginPath();
@@ -734,9 +836,7 @@ export class TextAreaNode extends TextInputNode {
     }
     if (highlighted.length === 0) ink.draw(ctx, inkX, originY);
     else {
-      const s = this.resolvedTextStyle();
-      const options = this._wrappedOptions();
-      const key = `${options.maxWidth}|${inkText}|${s.family}|${s.size}|${s.weight}|${s.style}|${options.direction}|${options.align}|${options.lineHeight}|${s.letterSpacing}|${JSON.stringify(s.features ?? null)}`;
+      const key = `${inkText}|${this._layoutKey()}`;
       this._drawHighlightedInk(ctx, ink, inkX, originY, {
         highlighted,
         geometry: layout,
@@ -745,7 +845,7 @@ export class TextAreaNode extends TextInputNode {
         clip: content,
         inkIn: (color) =>
           this._recoloredInk(`${color}|${key}`, () =>
-            this.app.fonts.layout([{ text: inkText, ...s, color }], s, options),
+            this._layOutText(inkText, color),
           ),
       });
     }
@@ -761,7 +861,9 @@ export class TextAreaNode extends TextInputNode {
       );
     }
     // inside the clip, so the thumb is bounded by the content box
-    this._paintScrollbar(ctx, layout);
+    for (const bar of this._scrollbars(layout)) {
+      paintScrollbarThumb(ctx, bar, this.props.scrollbarColor);
+    }
     ctx.restore();
   }
 }

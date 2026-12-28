@@ -4,7 +4,7 @@
 // keys in textkeys.js and the selection as the DOM reads and sets it in
 // fieldselection.js, installed below.
 
-import { localTextStyleChanged } from '../styles.js';
+import { alignmentOf, localTextStyleChanged } from '../styles.js';
 import { Yoga } from '../yoga.js';
 import {
   DEFAULTS as DESKTOP_DEFAULTS,
@@ -740,7 +740,7 @@ export class TextInputNode extends Node {
   _lineOriginX(layout, content) {
     const rtl = this.direction === 'rtl';
     const free = content.width - CARET_RESERVE * this.scale - layout.width;
-    let align = this.style.textAlign ?? 'start';
+    let { align } = alignmentOf(this.style.textAlign);
     if (align === 'start') align = rtl ? 'right' : 'left';
     else if (align === 'end') align = rtl ? 'left' : 'right';
     const offset = align === 'right' ? free : align === 'center' ? free / 2 : 0;

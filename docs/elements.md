@@ -1043,19 +1043,19 @@ Shaped, wrapped text (bidi, ligatures, kerning, font fallback). Strings and
 numbers are legal only inside `<text>`; nested `<text>`s are **style spans**
 of one paragraph, wrapped as one.
 
-| prop                                                |                                                        |
-| --------------------------------------------------- | ------------------------------------------------------ |
-| `color`                                             | text color — inherited (see below)                     |
-| `fontSize`, `fontFamily`, `fontWeight`, `fontStyle` | ntk font style (fontconfig lookup + fallback)          |
-| `fontVariationSettings`                             | a variable font's axes — see below                     |
-| `textRendering`                                     | which glyph path to draw with — see below              |
-| `letterSpacing`                                     | space after every character, in px — see below         |
-| `fontVariantNumeric`, `fontFeatureSettings`         | figures and OpenType features — see below              |
-| `textAlign`                                         | `left`, `right`, `center`, `start`, `end` (bidi-aware) |
-| `lineHeight`                                        | multiplier over the natural font line height           |
-| `textWrap`                                          | `wrap` (default) or `nowrap`                           |
-| `maxLines`                                          | how many lines are kept — unlimited by default         |
-| `textOverflow`                                      | `clip` (default) or `ellipsis`, for what was cut       |
+| prop                                                |                                                      |
+| --------------------------------------------------- | ---------------------------------------------------- |
+| `color`                                             | text color — inherited (see below)                   |
+| `fontSize`, `fontFamily`, `fontWeight`, `fontStyle` | ntk font style (fontconfig lookup + fallback)        |
+| `fontVariationSettings`                             | a variable font's axes — see below                   |
+| `textRendering`                                     | which glyph path to draw with — see below            |
+| `letterSpacing`                                     | space after every character, in px — see below       |
+| `fontVariantNumeric`, `fontFeatureSettings`         | figures and OpenType features — see below            |
+| `textAlign`                                         | `left`, `right`, `center`, `start`, `end`, `justify` |
+| `lineHeight`                                        | multiplier over the natural font line height         |
+| `textWrap`                                          | `wrap` (default) or `nowrap`                         |
+| `maxLines`                                          | how many lines are kept — unlimited by default       |
+| `textOverflow`                                      | `clip` (default) or `ellipsis`, for what was cut     |
 
 The first four rows, `fontVariationSettings`, `textRendering`,
 `letterSpacing` and the two feature properties **inherit**, into spans and
@@ -1540,13 +1540,20 @@ selection on that text's lines where the two share a line height.
 | prop            |                                                                |
 | --------------- | -------------------------------------------------------------- |
 | `rows`          | preferred height in text lines (default 3)                     |
+| `onScroll(ev)`  | the text scrolled, however it did: a scrolling box's event     |
+| `scrollbar`     | `'x'` or `'y'` draws that bar alone, `false` neither           |
 | everything else | as `<textinput>` (`onSubmit` fires on Ctrl+Enter, ⌘↩ on Cocoa) |
 
 `textWrap: 'nowrap'` in its style is CSS's `white-space: nowrap`: a line to
 each line break, however wide, the block placed by `textAlign` where it fits
-and against its start edge where it does not. It scrolls across as well as
-down — to follow the caret, and with a sideways wheel — and draws no bar for
-the scroll across.
+and against its start edge where it does not, the spaces a line ends on
+taking room as any do. It scrolls across as well as down — to follow the
+caret, with a sideways wheel, and by a bar along its bottom.
+
+`textAlign: 'justify'` fills each line that wraps, and `whiteSpaceCollapse:
+'break-spaces'` is CSS's `white-space: break-spaces`: every space takes room,
+the last on a line too, and a line may break after each, where by default the
+spaces a line ends on hang past it.
 
 ### `textOverflow` on a field
 

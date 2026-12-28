@@ -297,6 +297,8 @@ export const TEXT_LAYOUT_PROPS = new Set([
   // unbounded width, so the text is one line and whatever contains it decides
   // what to do about the overflow
   'textWrap',
+  // read by <textarea>: `'break-spaces'` breaks its lines after every space
+  'whiteSpaceCollapse',
   // The truncation pair. Both are handed straight to ntk's TextLayout, which
   // does the careful version — the ellipsis in the cut run's own font, the
   // cut on a grapheme boundary with the tail re-shaped, and on the visually
@@ -401,6 +403,17 @@ export function featuresOf(variantNumeric, featureSettings) {
   if (resolvedFeatures.size > 256) resolvedFeatures.clear();
   resolvedFeatures.set(key, out);
   return out;
+}
+
+/**
+ * A `textAlign` as the text engines take it: `'justify'` is where its last
+ * line goes, `start`, and the option that sets the lines before it to fill
+ * the width.
+ */
+export function alignmentOf(textAlign) {
+  return textAlign === 'justify'
+    ? { align: 'start', justify: true }
+    : { align: textAlign ?? 'start' };
 }
 
 /**
@@ -1177,7 +1190,9 @@ const INSTEAD = {
   borderBottomLeftRadius: CORNERS,
   borderBottomRightRadius: CORNERS,
   boxSizing: 'every box is border-box here, so there is nothing to set',
-  whiteSpace: "write textWrap: 'nowrap' to keep text on one line",
+  whiteSpace:
+    "write textWrap: 'nowrap' to keep text on one line, and " +
+    "whiteSpaceCollapse: 'break-spaces' for a <textarea>'s spaces",
   placeItems: 'write alignItems and justifyItems',
   placeContent: 'write alignContent and justifyContent',
   placeSelf: 'write alignSelf and justifySelf',
