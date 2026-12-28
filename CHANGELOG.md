@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.18.1](https://github.com/sidorares/react-x11/compare/v3.18.0...v3.18.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **cocoa:** a paragraph too long for CoreText keeps its font's rules ([#1154](https://github.com/sidorares/react-x11/issues/1154)) ([f3bd12c](https://github.com/sidorares/react-x11/commit/f3bd12c1de3445c4f8d6c3b3c734c2613c840f29))
+
 ## [3.18.0](https://github.com/sidorares/react-x11/compare/v3.17.0...v3.18.0) (2026-12-28)
 
 
