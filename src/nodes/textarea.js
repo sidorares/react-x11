@@ -575,7 +575,11 @@ export class TextAreaNode extends TextInputNode {
     if (!layout || width <= 0 || height <= 0) return null;
     const pos = layout.caretPosition(this._displayIndex(this._caret));
     const text = this._displayValue();
-    return [this._caret, text, pos.x, pos.y, pos.height, width, height];
+    // The view follows the caret's line, which may be taller than the caret:
+    // a caret is as tall as its glyphs, and a `lineHeight` or a font's line
+    // gap is part of the line too.
+    const line = layout.lines?.[pos.line] ?? pos;
+    return [this._caret, text, pos.x, line.y, line.height, width, height];
   }
 
   /**

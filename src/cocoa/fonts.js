@@ -29,6 +29,7 @@ import { LineBreaker } from 'linebreak';
 import { cssColorStraight } from 'ntk/color';
 import Font from 'ntk/font';
 
+import { caretOnLine } from '../backend/caret.js';
 import { CORETEXT_SHAPED_UNITS, LongText } from './longtext.js';
 import { loadNative } from './native.js';
 
@@ -364,16 +365,16 @@ class CocoaTextLayout {
     return this._cpOf(this._native.layoutIndexAt(this._handle, x, y));
   }
 
-  /** Caret rect for a code-point index: { x, y, height }. */
+  /** Caret rect for a code-point index: { x, y, height, line }. */
   caretPosition(cp) {
-    // the rect the native gives a caret on a line with text in it — the
-    // line's box — so typing the first letter moves the caret and nothing
-    // else
+    // an empty paragraph's one line is made here, and the caret on it is
+    // where it would be with a letter typed, so typing moves it sideways and
+    // nothing else
     const blank = this._blank;
-    if (blank) {
-      return { x: blank.x, y: blank.y, height: blank.height, line: 0 };
-    }
-    return this._native.layoutCaret(this._handle, this._cuOf(cp));
+    const caret = blank
+      ? { x: blank.x, y: blank.y, height: blank.height, line: 0 }
+      : this._native.layoutCaret(this._handle, this._cuOf(cp));
+    return caretOnLine(caret, this.lines);
   }
 
   /**

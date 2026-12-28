@@ -435,6 +435,21 @@ describe('win32 fonts: the index boundary', () => {
     assert.equal(layout.caretPosition(1).x, 16);
   });
 
+  it("spans a caret over its line's glyphs, not the line box", () => {
+    // the fake's lines are 16 tall, their baseline 9.6 down under a
+    // `lineHeight`, and its caret the line box with no line named, as
+    // DirectWrite's is
+    const options = { maxWidth: 24, lineHeight: 2 };
+    const layout = manager().layout('ab cd', {}, options);
+    const [, second] = layout.lines;
+    assert.deepEqual(layout.caretPosition(4), {
+      x: 8,
+      y: second.baseline - second.ascent,
+      height: second.ascent + second.descent,
+      line: 1,
+    });
+  });
+
   it('clamps a caret past the end rather than answering undefined', () => {
     const layout = manager().layout('ab', {});
     assert.equal(layout.caretPosition(99).x, 16);
