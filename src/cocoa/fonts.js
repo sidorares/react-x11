@@ -25,7 +25,7 @@
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
-import LineBreaker from 'linebreak';
+import { LineBreaker } from 'linebreak';
 import { cssColorStraight } from 'ntk/color';
 import Font from 'ntk/font';
 
