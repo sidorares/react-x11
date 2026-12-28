@@ -2777,6 +2777,12 @@ export class BackendContext2D {
   // --- text (minimal: enough for <canvas onDraw> users) --------------------
 
   _drawLayout(layout, x, y) {
+    // a paragraph ntk laid out has no native layout: it draws its own glyphs
+    // (cocoa/longtext.js)
+    if (layout._handle === undefined && typeof layout.draw === 'function') {
+      layout.draw(this, x, y);
+      return;
+    }
     if (!layout._contextInk && this._state.filterInk) {
       this._drawLayoutFiltered(layout, x, y, this._state.filterInk);
       return;

@@ -29,6 +29,7 @@ import { LineBreaker } from 'linebreak';
 import { cssColorStraight } from 'ntk/color';
 import Font from 'ntk/font';
 
+import { CORETEXT_SHAPED_UNITS, LongText } from './longtext.js';
 import { loadNative } from './native.js';
 
 /**
@@ -326,7 +327,8 @@ class CocoaTextLayout {
     ) {
       return this;
     }
-    const copy = Object.create(CocoaTextLayout.prototype);
+    // a paragraph ntk laid out keeps its own kind (longtext.js)
+    const copy = Object.create(Object.getPrototypeOf(this));
     Object.assign(copy, this);
     copy._sources = sources;
     copy.lines = this.lines.map((line) => ({
@@ -559,6 +561,8 @@ const PROBE_SIZE = 14;
 
 /** How many loaded faces have had a face made (`_registeredFace`). */
 let registeredFaces = 0;
+/** And how many ntk has opened (`_loadedFile`), for a key of each one's own. */
+let openedFiles = 0;
 
 /** A character set with the one before it: a mark, a joiner, a variation
  *  selector. */
@@ -802,6 +806,10 @@ export class CocoaFontManager {
     this._byKey = new Map(); // ntk Font key -> { cg } | { ps }
     this._sized = new Map(); // face key|size|variations -> CTFont handle
     this._layouts = new Map(); // layout signature -> CocoaTextLayout (LRU)
+    // a paragraph too long for CoreText to shape (longtext.js), and the CGFont
+    // each face it was laid out in draws with
+    this._long = new LongText();
+    this._fileCg = new WeakMap(); // ntk Font -> CGFont
     this._faceByPs = new Map(); // PostScript name -> face CoreText chose itself
     // paragraph -> its typesetter, kept to lay it out at another width
     // (`_keptTypesetter`); LRU, bounded by the UTF-16 units they hold. Only
@@ -948,6 +956,11 @@ export class CocoaFontManager {
    * cached per face key.
    */
   _faceFont(face, size, variations) {
+    // a loaded file's face that `_loadedFile` opened: drawn with the very
+    // font it was loaded as. By PostScript name CoreText would answer with
+    // another of that name, and web fonts often share one
+    const loaded = this._fileCg.get(face);
+    if (loaded !== undefined) return this._registeredHandle(loaded, size);
     const key = face.key ?? `${face.path ?? ''}#${face.postscriptName ?? ''}`;
     let entry = this._byKey.get(key);
     if (!entry) {
@@ -1378,6 +1391,7 @@ export class CocoaFontManager {
       const faces = this._registered.get(family) ?? [];
       faces.push({
         cg: info.cg,
+        data,
         weight: numericWeight(opts.weight ?? info.weight),
         italic: opts.style ? isItalic(opts.style) : Boolean(info.italic),
       });
@@ -1486,6 +1500,60 @@ export class CocoaFontManager {
     return null;
   }
 
+  /**
+   * The loaded file a span is set in, as ntk reads it, or null where the span
+   * is set in a face the app did not load: the first name of its family list
+   * that resolves decides, as in `_font`.
+   */
+  _loadedFile(span, base) {
+    const given = span.font ?? base.font;
+    if (given) return given.fk ? given : null;
+    const weight = numericWeight(span.weight ?? base.weight);
+    const italic = isItalic(span.style ?? base.style);
+    const scaleOpt = this._scale === 1 ? null : { scale: this._scale };
+    for (const name of familyList(span.family ?? base.family)) {
+      const faces = this._registered.get(name.toLowerCase());
+      if (faces?.length) {
+        const reg = nearestFace(faces, weight, italic);
+        if (!reg.file) {
+          reg.file = Font.fromData(reg.data, {
+            key: `loaded:#${(openedFiles += 1)}`,
+          });
+          this._fileCg.set(reg.file, reg.cg);
+        }
+        return reg.file;
+      }
+      const size = span.size ?? base.size ?? 14;
+      if (this._systemFamily(name, size, weight, italic, scaleOpt)) break;
+    }
+    return null;
+  }
+
+  /**
+   * A paragraph CoreText would set without its fonts' rules, laid out by ntk
+   * (longtext.js), or null where CoreText keeps it.
+   */
+  _longLayout(spans, base, options) {
+    let units = 0;
+    for (const span of spans) units += String(span.text ?? '').length;
+    if (units <= CORETEXT_SHAPED_UNITS) return null;
+    const sources = spans.filter((span) => String(span.text ?? ''));
+    const layout = this._long.layout(sources, base, options, (span) =>
+      this._loadedFile(span, base),
+    );
+    if (layout) layout._forSources = CocoaTextLayout.prototype._forSources;
+    return layout;
+  }
+
+  /** Keep a layout for the next paint of the same paragraph. */
+  _keepLayout(signature, layout) {
+    this._layouts.set(signature, layout);
+    if (this._layouts.size > 64) {
+      this._layouts.delete(this._layouts.keys().next().value);
+    }
+    return layout;
+  }
+
   /** A CTFont for a loaded face's CGFont at a size, made once. */
   _registeredHandle(cg, size) {
     let sized = this._cgSized.get(cg);
@@ -1551,6 +1619,9 @@ export class CocoaFontManager {
       direction,
       overflowWrap,
     } = options;
+    // CoreText shapes nothing this long by the fonts' rules (longtext.js)
+    const long = this._longLayout(spans, base, options);
+    if (long) return this._keepLayout(signature, long);
     const nativeSpans = [];
     // the caller's spans with text, which the runs hang off (`_hangRuns`)
     const sources = [];
@@ -1751,10 +1822,6 @@ export class CocoaFontManager {
           /\S/.test(text.slice(last.end));
       }
     }
-    this._layouts.set(signature, layout);
-    if (this._layouts.size > 64) {
-      this._layouts.delete(this._layouts.keys().next().value);
-    }
-    return layout;
+    return this._keepLayout(signature, layout);
   }
 }
