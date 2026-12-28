@@ -572,6 +572,10 @@ export interface TextStyle {
    *  `'preserve'`: the spaces a line ends on hang past it. With
    *  `'break-spaces'` every space takes room and a line may break after each. */
   whiteSpaceCollapse?: WhiteSpaceCollapse;
+  /** CSS's `overflow-wrap`, read by `<textarea>` alone. Default
+   *  `'break-word'`, which cuts a word longer than its line; `'normal'`
+   *  keeps it whole, and the text scrolls across to it. */
+  overflowWrap?: 'break-word' | 'normal';
   /**
    * CSS's `text-overflow`, on text that was cut short by `maxLines`. Default
    * `'clip'`, which slices mid-glyph; `'ellipsis'` ends the last kept line in

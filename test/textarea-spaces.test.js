@@ -101,6 +101,42 @@ describe('whiteSpaceCollapse: break-spaces', () => {
   });
 });
 
+describe('overflowWrap: normal', () => {
+  test('keeps a long word whole, and scrolls across to it', async () => {
+    const { node, ch } = await area('xx xxxxxxxx x', 4, {
+      overflowWrap: 'normal',
+    });
+    assert.deepEqual(
+      linesOf(node).map((l) => l.trim()),
+      ['xx', 'xxxxxxxx', 'x'],
+    );
+    assert.ok(node._scrollbar('x'), 'a bar to it');
+    await act(() => node.scrollBy({ x: 1000, y: 0 }));
+    const box = node.contentBox();
+    const [word] = node.textRangeRects(3, 11);
+    near(word.width, ch * 8, 'whole');
+    assert.ok(word.x + word.width <= box.x + box.width + 0.6, 'its end');
+    cleanup();
+    const { node: cut } = await area('xx xxxxxxxx x', 4);
+    assert.equal(linesOf(cut).length, 4);
+    assert.ok(!cut.canScroll(1, 0));
+  });
+
+  test('a space that break-spaces keeps ends the line it is past', async () => {
+    const style = { whiteSpaceCollapse: 'break-spaces' };
+    const { node } = await area('xx xx', 2, {
+      ...style,
+      overflowWrap: 'normal',
+    });
+    assert.deepEqual(linesOf(node), ['xx ', 'xx']);
+  });
+
+  test('and lines that fit scroll nowhere', async () => {
+    const { node } = await area('xx xx', 5, { overflowWrap: 'normal' });
+    assert.ok(!node.canScroll(1, 0) && !node._scrollbar('x'));
+  });
+});
+
 test('a line that does not wrap is as wide as the spaces it ends on', async () => {
   const { node, ch } = await area('xxx \nx', 3, { textWrap: 'nowrap' });
   near(node._valueLayout().width, ch * 4, 'the space counted');

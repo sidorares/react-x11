@@ -299,6 +299,8 @@ export const TEXT_LAYOUT_PROPS = new Set([
   'textWrap',
   // read by <textarea>: `'break-spaces'` breaks its lines after every space
   'whiteSpaceCollapse',
+  // and `'normal'` keeps a word longer than its line whole
+  'overflowWrap',
   // The truncation pair. Both are handed straight to ntk's TextLayout, which
   // does the careful version — the ellipsis in the cut run's own font, the
   // cut on a grapheme boundary with the tail re-shaped, and on the visually

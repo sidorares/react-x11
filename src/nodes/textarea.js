@@ -324,6 +324,9 @@ export class TextAreaNode extends TextInputNode {
       direction,
       lineHeight,
       ...(justify && maxWidth !== undefined ? { justify } : null),
+      ...(this.style.overflowWrap === 'normal'
+        ? { overflowWrap: 'normal' }
+        : null),
     };
   }
 
@@ -351,7 +354,7 @@ export class TextAreaNode extends TextInputNode {
   _layoutKey() {
     const s = this.resolvedTextStyle();
     const o = this._wrappedOptions();
-    return `${o.maxWidth}|${this._nowrap()}|${this.style.whiteSpaceCollapse}|${o.justify}|${s.family}|${s.size}|${s.weight}|${s.style}|${o.direction}|${o.align}|${o.lineHeight}|${s.letterSpacing}|${JSON.stringify(s.features ?? null)}`;
+    return `${o.maxWidth}|${this._nowrap()}|${this.style.whiteSpaceCollapse}|${o.justify}|${o.overflowWrap}|${s.family}|${s.size}|${s.weight}|${s.style}|${o.direction}|${o.align}|${o.lineHeight}|${s.letterSpacing}|${JSON.stringify(s.features ?? null)}`;
   }
 
   /** One wrapped layout of `text` in `color`, cached per (text, style,
@@ -385,6 +388,12 @@ export class TextAreaNode extends TextInputNode {
     return this.style.textWrap === 'nowrap';
   }
 
+  /** Whether its text may reach past the box and be scrolled across: one
+   * that does not wrap, or that keeps a word too long for a line whole. */
+  _reachesAcross() {
+    return this._nowrap() || this.style.overflowWrap === 'normal';
+  }
+
   /**
    * Where the laid-out text starts across the content box, scrolled. A
    * wrapping field's lines were placed by the engine in the box they wrapped
@@ -393,7 +402,11 @@ export class TextAreaNode extends TextInputNode {
    * edge where it does not, which is the edge the scroll counts from.
    */
   _blockX(layout, content, overflowing = layout.width > content.width) {
-    if (!this._nowrap()) return content.x;
+    if (!this._nowrap()) {
+      return this._reachesAcross()
+        ? content.x + this._scrollShift()
+        : content.x;
+    }
     const rtl = this.direction === 'rtl';
     const free = content.width - layout.width;
     let offset;
@@ -410,11 +423,11 @@ export class TextAreaNode extends TextInputNode {
   /** How far a field that does not wrap scrolls across: its widest line
    * past the box, less the caret's reserve, as `<textinput>`'s. */
   _maxScrollXArea(layout = this._valueLayout()) {
-    if (!this._nowrap() || !layout) return 0;
-    return Math.max(
-      0,
-      layout.width - (this.contentBox().width - CARET_RESERVE * this.scale),
-    );
+    if (!layout || !this._reachesAcross()) return 0;
+    // lines that wrapped fill the box, and fit in it
+    const { width } = this.contentBox();
+    if (!this._nowrap() && layout.width <= width) return 0;
+    return Math.max(0, layout.width - (width - CARET_RESERVE * this.scale));
   }
 
   /** How far across the field's text reaches, the caret's reserve with it
@@ -503,7 +516,7 @@ export class TextAreaNode extends TextInputNode {
     if (dy) {
       return dy > 0 ? this._scrollY < this._maxScrollY() : this._scrollY > 0;
     }
-    if (!dx || !this._nowrap()) return false;
+    if (!dx || !this._reachesAcross()) return false;
     const forward = this.direction === 'rtl' ? dx < 0 : dx > 0;
     return forward ? this._scrollX < this._maxScrollXArea() : this._scrollX > 0;
   }
@@ -537,7 +550,7 @@ export class TextAreaNode extends TextInputNode {
         moved = true;
       }
     }
-    if (dx && this._nowrap()) {
+    if (dx && this._reachesAcross()) {
       const by = this.direction === 'rtl' ? -dx : dx;
       const next = Math.min(
         Math.max(0, this._scrollX + by),
@@ -587,8 +600,8 @@ export class TextAreaNode extends TextInputNode {
       this._scrollY = y + lineHeight - content.height;
     }
     if (y - this._scrollY < 0) this._scrollY = y;
-    // Across, for a field that does not wrap, as `<textinput>` does
-    if (this._nowrap()) {
+    // Across, where the text may reach past the box, as `<textinput>` does
+    if (this._maxScrollXArea(layout) > 0) {
       const at = this._blockX(layout, content) - content.x + x;
       const limit = content.width - CARET_RESERVE * this.scale;
       let shift = this._scrollShift();
@@ -702,7 +715,7 @@ export class TextAreaNode extends TextInputNode {
     const shown = this.props.scrollbar ?? true;
     if (!layout || (shown !== true && shown !== axis)) return null;
     const box = this.contentBox();
-    const x = this._nowrap() ? this._extentX(layout) : 0;
+    const x = this._reachesAcross() ? this._extentX(layout) : 0;
     const both = shown === true && layout.height > box.height && x > box.width;
     const horizontal = axis === 'x';
     return scrollbarGeometry({
@@ -744,7 +757,7 @@ export class TextAreaNode extends TextInputNode {
       0,
       Math.min(this._scrollY, layout.height - content.height),
     );
-    this._scrollX = this._nowrap()
+    this._scrollX = this._reachesAcross()
       ? Math.min(Math.max(0, this._scrollX), this._maxScrollXArea(layout))
       : 0;
     const [toldX, toldY] = this._reportedScroll;

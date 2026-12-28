@@ -1553,7 +1553,8 @@ caret, with a sideways wheel, and by a bar along its bottom.
 `textAlign: 'justify'` fills each line that wraps, and `whiteSpaceCollapse:
 'break-spaces'` is CSS's `white-space: break-spaces`: every space takes room,
 the last on a line too, and a line may break after each, where by default the
-spaces a line ends on hang past it.
+spaces a line ends on hang past it. `overflowWrap: 'normal'` keeps a word
+longer than its line whole, and the text scrolls across to the end of it.
 
 ### `textOverflow` on a field
 
