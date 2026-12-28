@@ -658,6 +658,21 @@ implements it over CoreText, the optional `coverage()` (#673) included:
   `letterSpacing` is the span's `kCTKernAttributeName`, with the optional
   ligatures turned off as ntk turns them off (issue #588). A bridge older
   than the verb draws the face unchanged and says so once in development.
+- **CoreText shapes nothing longer than 10,240 UTF-16 units**, counted over
+  the whole attributed string: every run and paragraph, so a paragraph of
+  short lines loses its rules too. Nothing fails; the glyphs are the cmap's.
+  Measured on macOS 15: a `calt` program font, a Latin
+  face's ligatures and kerning, and Arabic joining all stop. So a paragraph
+  that long, set in faces the app loaded that have rules and cover its text,
+  is laid out by ntk's `TextLayout` from the same bytes
+  (`src/cocoa/longtext.js`), which answers this contract already, and its
+  runs are drawn with `drawGlyphs` by the CGFont each face was loaded as
+  (by PostScript name CoreText may answer another face). System faces are
+  left to CoreText, whose bytes ntk does not have; so are variable ones,
+  until a drawn instance is matched to the shaped one. Splitting a long
+  paragraph for CoreText at its hard breaks would fix those too, and is not
+  done. Long prose costs no more this way: 100,000 characters wrapped took
+  70 ms against CoreText's 900.
 - **Metrics for yoga**: the same framesetter answers `measureContent`,
   so measure and render cannot disagree. Whole-pixel answers, per the
   yoga content-floor rules. **A width offer of zero is the min-content
