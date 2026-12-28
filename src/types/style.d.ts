@@ -151,7 +151,8 @@ export type ObjectFit = 'fill' | 'contain' | 'cover' | 'none' | 'scale-down';
 export type PointerEvents = 'auto' | 'none' | 'box-none';
 /** Whether a node and its subtree are drawn — see `PaintStyle.visibility`. */
 export type Visibility = 'visible' | 'hidden';
-export type TextAlign = 'left' | 'right' | 'center' | 'start' | 'end';
+export type TextAlign =
+  'left' | 'right' | 'center' | 'start' | 'end' | 'justify';
 export type FontStyle = 'normal' | 'italic' | 'oblique';
 export type FontWeight = number | 'normal' | 'bold';
 
@@ -479,6 +480,7 @@ export interface PaintStyle {
  */
 export type TextBoxTrim = 'none' | 'cap-alphabetic';
 export type TextWrap = 'wrap' | 'nowrap';
+export type WhiteSpaceCollapse = 'preserve' | 'break-spaces';
 
 /** CSS's `text-overflow`: what the end of a `<text>` that did not fit looks
  *  like. `'clip'` slices it mid-glyph, `'ellipsis'` ends it in a `…`. A
@@ -551,6 +553,8 @@ export interface TextStyle {
   /** Any OpenType feature, by tag. A feature the face does not have is
    *  ignored. Compared by value, so an object literal is fine. Inherits. */
   fontFeatureSettings?: FontFeatureSettings;
+  /** `'justify'` fills the width of each line that wraps, at its spaces, and
+   *  leaves the last at the start. */
   textAlign?: TextAlign;
   /** A multiple of the font's own line height — `1.5`, `'150%'`, `'1.5em'` —
    *  or a length, `'24px'` or `'1.5rem'`, taken as that multiple of this
@@ -564,6 +568,14 @@ export interface TextStyle {
    *  With `textOverflow: 'ellipsis'` it measures against the box instead:
    *  there is nothing to elide off an unbounded line. See `textOverflow`. */
   textWrap?: TextWrap;
+  /** CSS's `white-space-collapse`, read by `<textarea>` alone. Default
+   *  `'preserve'`: the spaces a line ends on hang past it. With
+   *  `'break-spaces'` every space takes room and a line may break after each. */
+  whiteSpaceCollapse?: WhiteSpaceCollapse;
+  /** CSS's `overflow-wrap`, read by `<textarea>` alone. Default
+   *  `'break-word'`, which cuts a word longer than its line; `'normal'`
+   *  keeps it whole, and the text scrolls across to it. */
+  overflowWrap?: 'break-word' | 'normal';
   /**
    * CSS's `text-overflow`, on text that was cut short by `maxLines`. Default
    * `'clip'`, which slices mid-glyph; `'ellipsis'` ends the last kept line in

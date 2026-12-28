@@ -657,6 +657,15 @@ function Elements() {
         }}
       />
       <textarea rows={4} defaultValue="multi" />
+      <textarea
+        scrollbar="x"
+        onScroll={(ev) => void (ev.scrollX + ev.contentWidth)}
+        style={{
+          textAlign: 'justify',
+          whiteSpaceCollapse: 'break-spaces',
+          overflowWrap: 'normal',
+        }}
+      />
       {/* ranges of the value painted besides the selection, in UTF-16 units */}
       <textinput
         defaultValue="find me"

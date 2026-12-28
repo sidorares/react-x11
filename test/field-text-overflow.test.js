@@ -176,6 +176,8 @@ test('a <textarea> with textWrap nowrap cuts each line of its own', async () => 
         ref: cut,
         defaultValue: LINES,
         rows: 3,
+        // its lines reach past the box, which the ruler's do not
+        scrollbar: false,
         style: { ...style, textOverflow: '"[...]"' },
       }),
       h('textarea', { ref: ruler, rows: 3, style }),

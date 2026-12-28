@@ -835,6 +835,13 @@ export interface TextInputProps extends DrawnProps<TextInputNode> {
 export interface TextAreaProps extends Omit<TextInputProps, 'mask'> {
   /** Preferred height in text lines (default 3). */
   rows?: number;
+  /** The text scrolled, by the wheel, a bar, a call or to the caret. Sizes
+   *  are the text's and the content box's. */
+  onScroll?: (ev: ScrollEvent) => void;
+  /** The bars drawn: both by default, one named by its axis, or none with
+   *  `false`. The text scrolls either way. */
+  scrollbar?: boolean | 'x' | 'y';
+  scrollbarColor?: Color;
 }
 
 /**

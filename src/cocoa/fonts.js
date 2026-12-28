@@ -522,6 +522,14 @@ function cappedToEllipsis(broken, maxLines) {
 
 const ALIGN_FLUSH = { left: 0, center: 0.5, right: 1 };
 
+/** ntk's `justify` as the bridge takes it, in bits: 1 for the lines that go
+ * on to another, 2 for the paragraph's last and each a forced break ends. */
+function justifyBits(justify) {
+  if (justify === true || justify === 'rest') return 1;
+  if (justify === 'last') return 2;
+  return justify === 'all' ? 3 : 0;
+}
+
 function flushFor(align, direction) {
   if (align === 'start' || align === undefined) {
     return direction === 'rtl' ? 1 : 0;
@@ -1602,6 +1610,7 @@ export class CocoaFontManager {
         options.maxLines,
         options.overflow,
         options.overflowWrap === 'normal',
+        justifyBits(options.justify),
       ]);
     const hit = this._layouts.get(signature);
     if (hit) {
@@ -1745,6 +1754,8 @@ export class CocoaFontManager {
       maxLines: probe || !Number.isFinite(maxLines) ? undefined : maxLines,
       ellipsis: !probe && overflow === 'ellipsis',
       rtl: direction === 'rtl',
+      // lines set to fill the width at their spaces, once they are broken
+      ...(minContent ? null : { justify: justifyBits(options.justify) }),
       // ntk's option: 'normal' cuts no word wider than the line, which runs
       // on past its end whole, as CSS's `overflow-wrap: normal`; anything
       // else is ntk's default, 'break-word', a cut between two clusters.

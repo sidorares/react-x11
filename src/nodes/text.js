@@ -2,6 +2,7 @@
 // selection paints, and the glyph strip.
 
 import {
+  alignmentOf,
   lineHeightOf,
   localTextStyleChanged,
   TEXT_REMEASURE,
@@ -527,7 +528,7 @@ export class TextNode extends Node {
       const base = this.resolvedTextStyle();
       layout = fonts.layout(spans, base, {
         maxWidth: Number.isFinite(maxWidth) ? maxWidth : undefined,
-        align: this.style.textAlign,
+        ...alignmentOf(this.style.textAlign),
         lineHeight: lineHeightOf(this.style.lineHeight),
         maxLines: Number.isFinite(maxLines) ? maxLines : undefined,
         // 'clip' is ntk's default, so an unset property and the CSS default
