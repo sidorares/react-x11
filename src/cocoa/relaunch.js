@@ -285,6 +285,11 @@ function compiledExecutable(bun) {
  * import as late, which keeps the app where it is rather than running it
  * twice; test/cocoa-relaunch.test.js would say so on any OS.
  *
+ * From Node 26.14 ES modules on the main thread are evaluated synchronously,
+ * and under `--import` the frames above are gone: a static import, a
+ * preload's and an early `import()` leave the same stack. There, before the
+ * loop has turned, the sources are asked instead (`startsAsAnImport`).
+ *
  * `performance.nodeTiming.loopStart`, -1 until the event loop turns, is the
  * public signal and is wrong both ways: Node 20 and 22 turn the loop while
  * they load an ES module entry, so no such entry moved there, and Node 24
@@ -296,7 +301,15 @@ function compiledExecutable(bun) {
  * evaluates, so it is read its own way (`bunStartedRunning`).
  */
 function startedRunning(bun, moduleUrl, entry) {
-  if (!bun) return !evaluatedFromEntryPoint();
+  if (!bun) {
+    const fromStart = evaluatedFromEntryPoint();
+    if (fromStart !== false) return !fromStart;
+    try {
+      return !startsAsAnImport(entry);
+    } catch {
+      return true;
+    }
+  }
   try {
     return bunStartedRunning(bun, moduleUrl, entry);
   } catch {
@@ -304,10 +317,13 @@ function startedRunning(bun, moduleUrl, entry) {
   }
 }
 
-/** Whether this stack, async frames and all, comes from `ENTRY_POINT`. */
+/**
+ * Whether this stack, async frames and all, comes from `ENTRY_POINT`, or
+ * null where it cannot be read.
+ */
 function evaluatedFromEntryPoint() {
   const sites = callSites();
-  if (!sites) return false;
+  if (!sites) return null;
   for (const site of sites) {
     const file = site.getFileName() ?? '';
     if (ENTRY_POINT.has(file)) return true;
@@ -315,6 +331,104 @@ function evaluatedFromEntryPoint() {
     if (site.isAsync() && !file.startsWith('node:')) return false;
   }
   return false;
+}
+
+/**
+ * Whether the sources say this import is part of the app's start, for a
+ * stack that no longer does: the process was started with `--import`, the
+ * loop has not turned, and the entry or a preload reaches react-x11 by
+ * static imports, which are all evaluated before the entry's body runs.
+ */
+function startsAsAnImport(entry) {
+  if (!entry || performance.nodeTiming.loopStart >= 0) return false;
+  const preloads = preloadFiles(process.execArgv, process.env.NODE_OPTIONS);
+  if (preloads === null) return false;
+  // a CommonJS bundle has no import.meta.url, and throws: late
+  const own = fileURLToPath(import.meta.url);
+  const src = path.dirname(path.dirname(own));
+  return staticallyImports(
+    [entry, ...preloads],
+    new Set([own, path.join(src, 'bootstrap.js'), path.join(src, 'index.js')]),
+  );
+}
+
+/**
+ * The files `--import` names in node's flags and NODE_OPTIONS, or null where
+ * there is no `--import` at all. A package's name is left out.
+ */
+function preloadFiles(execArgv, nodeOptions = '') {
+  const flags = [...nodeOptions.split(/\s+/), ...execArgv];
+  const files = [];
+  let seen = false;
+  for (let i = 0; i < flags.length; i++) {
+    const match = /^--import(?:=(.*))?$/.exec(flags[i]);
+    if (!match) continue;
+    seen = true;
+    const value = match[1] ?? flags[++i] ?? '';
+    if (value.startsWith('file:')) files.push(fileURLToPath(value));
+    else if (/^(\.{1,2})?\//.test(value)) files.push(path.resolve(value));
+  }
+  return seen ? files : null;
+}
+
+// A static `import` or `export … from` at the start of a line, and what it
+// names. `import type` names nothing at run time.
+const STATIC_IMPORT =
+  /^[ \t]*(?:import|export(?=[\s\w$,*{}]*?\bfrom\b))(?![ \t]+type\b)(?:[\s\w$,*{}]*?\bfrom)?[ \t]*['"]([^'"\n]+)['"]/gm;
+
+// the extensions a specifier may leave off under a loader, and the sources
+// a `.js` one may stand for
+const EXTENSIONS = ['.js', '.mjs', '.jsx', '.ts', '.tsx'];
+const MAX_SCANNED = 200;
+
+/**
+ * Whether any of `roots` reaches react-x11 by static imports: by its name,
+ * or by one of `targets`, its own files. Follows relative and `file:`
+ * specifiers, and no package's. What it cannot read it passes over, so it
+ * can miss an import, which keeps the app on this thread.
+ */
+export function staticallyImports(roots, targets) {
+  const queue = [...roots];
+  const seen = new Set();
+  while (queue.length && seen.size < MAX_SCANNED) {
+    const file = queue.shift();
+    if (targets.has(file)) return true;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    let source;
+    try {
+      source = fs.readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    const code = source.replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, '');
+    for (const [, specifier] of code.matchAll(STATIC_IMPORT)) {
+      if (specifier === 'react-x11') return true;
+      const found = sourceFile(specifier, file);
+      if (found) queue.push(found);
+    }
+  }
+  return false;
+}
+
+/** The file a relative or `file:` specifier in `from` names, if any. */
+function sourceFile(specifier, from) {
+  let named;
+  if (specifier.startsWith('file:')) named = fileURLToPath(specifier);
+  else if (/^\.{0,2}\//.test(specifier)) {
+    named = path.resolve(path.dirname(from), specifier);
+  } else return null;
+  const stem = named.replace(/\.[mc]?js$/, '');
+  const candidates = [
+    named,
+    ...EXTENSIONS.map((extension) => stem + extension),
+    ...EXTENSIONS.map((extension) => path.join(named, `index${extension}`)),
+  ];
+  return (
+    candidates.find((file) =>
+      fs.statSync(file, { throwIfNoEntry: false })?.isFile(),
+    ) ?? null
+  );
 }
 
 /**

@@ -17,7 +17,11 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
 
-import { relaunchVeto, WORKER_START } from '../src/cocoa/relaunch.js';
+import {
+  relaunchVeto,
+  staticallyImports,
+  WORKER_START,
+} from '../src/cocoa/relaunch.js';
 import { RELAUNCH, requestAppKit } from '../src/cocoa/threaded.js';
 import { runBun, runNode } from './helpers/run-script.js';
 
@@ -125,6 +129,10 @@ test('an import Node evaluates as it starts the app is not late, and one the app
       'nested.mjs': "import './static.mjs';\n",
       'static.cjs': "require('./probe.mjs');\n",
       'empty.mjs': '',
+      // react-x11 only by an import() the entry awaits, beside a static one
+      // of something else
+      'awaits-beside.mjs':
+        "import './empty.mjs';\nawait import('./probe.mjs');\n",
       'timer.mjs': "setTimeout(() => import('./probe.mjs'), 10);\n",
       'awaits.mjs':
         "globalThis.started = true;\nawait import('./probe.mjs');\n",
@@ -146,6 +154,21 @@ test('an import Node evaluates as it starts the app is not late, and one the app
         'a --require preload',
         ['--require', at('probe.mjs'), at('empty.mjs')],
         false,
+      ],
+      // under --import Node 26.14 and later leave these no stack to tell by
+      [
+        'a static import under --import',
+        ['--import', pathToFileURL(at('empty.mjs')).href, at('nested.mjs')],
+        false,
+      ],
+      [
+        'an import() the entry awaits under --import',
+        [
+          '--import',
+          pathToFileURL(at('empty.mjs')).href,
+          at('awaits-beside.mjs'),
+        ],
+        true,
       ],
       ['an import() from a timer', [at('timer.mjs')], true],
       ['an import() the entry awaits', [at('awaits.mjs')], true],
@@ -701,4 +724,44 @@ test('the worker’s crash reaches stderr whole, through a pipe that is full', (
   const err = new Error('a crash');
   proc.emit('uncaughtExceptionMonitor', err);
   assert.strictEqual(Buffer.concat(written).toString(), `${inspect(err)}\n`);
+});
+
+test('the sources say react-x11 is imported statically by its name or its files, through relative imports', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rx11-scan-'));
+  try {
+    const files = {
+      'named.mjs': "import { createRoot } from 'react-x11';\n",
+      'lines.mjs': "import {\n  createRoot,\n} from 'react-x11';\n",
+      're-export.mjs': "export * from 'react-x11';\n",
+      'through.mjs': "import './app.js';\n",
+      'app.tsx': "import x11 from 'react-x11';\n",
+      'own.mjs': "import './target.js';\n",
+      'target.js': '',
+      'dynamic.mjs': "await import('react-x11');\n",
+      'typed.ts': "import type { Root } from 'react-x11';\n",
+      'commented.mjs': "// import 'react-x11';\n/*\nimport 'react-x11';\n*/\n",
+      'other.mjs': "import 'react-x11/keysyms';\nimport 'react';\n",
+    };
+    for (const [name, source] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), source);
+    }
+    const reaches = (name) =>
+      staticallyImports(
+        [path.join(dir, name)],
+        new Set([path.join(dir, 'target.js')]),
+      );
+    for (const name of ['named', 'lines', 're-export', 'through', 'own']) {
+      assert.strictEqual(reaches(`${name}.mjs`), true, name);
+    }
+    for (const name of [
+      'dynamic.mjs',
+      'typed.ts',
+      'commented.mjs',
+      'other.mjs',
+    ]) {
+      assert.strictEqual(reaches(name), false, name);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
