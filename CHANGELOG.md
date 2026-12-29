@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.19.0](https://github.com/sidorares/react-x11/compare/v3.18.1...v3.19.0) (2026-12-29)
+
+
+### Features
+
+* a &lt;textarea&gt; justifies, keeps break-spaces, and has a bar across ([#1156](https://github.com/sidorares/react-x11/issues/1156)) ([38c974e](https://github.com/sidorares/react-x11/commit/38c974e04f4956b3e2d89498b4c5463a01865218))
+
+
+### Bug Fixes
+
+* **cocoa:** a caret is as tall as its text, not its line ([#1158](https://github.com/sidorares/react-x11/issues/1158)) ([5ee9044](https://github.com/sidorares/react-x11/commit/5ee904472af387a3a6525a7ad5bdec7db0ddb936))
+
 ## [3.18.1](https://github.com/sidorares/react-x11/compare/v3.18.0...v3.18.1) (2026-12-28)
 
 
