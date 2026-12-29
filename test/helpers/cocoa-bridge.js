@@ -302,7 +302,8 @@ export function fakeCocoaBridge({ screens } = {}) {
           y: i * height,
           width,
           height,
-          baseline: size * 0.8,
+          // from the top of the layout, as CoreText's and ntk's are
+          baseline: i * height + size * 0.8,
           ascent: size * 0.8,
           descent: size * 0.2,
           runs: [{ x: 0, width, start, end, rtl: false }],

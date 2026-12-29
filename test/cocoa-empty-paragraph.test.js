@@ -64,7 +64,7 @@ function fakeNative() {
 const base = { family: 'sans-serif', size: 20 };
 
 describe('an empty paragraph on the Cocoa backend', () => {
-  test("is one line, as tall as its face's line, with a caret that tall", () => {
+  test("is one line, as tall as its face's line, with a caret on its glyphs", () => {
     const manager = new CocoaFontManager(fakeNative());
     const layout = manager.layout([{ text: '', ...base }], base);
     // 16 + 4 + 5: the face's ascent, descent and leading at 20px
@@ -85,10 +85,12 @@ describe('an empty paragraph on the Cocoa backend', () => {
         runs: [],
       },
     ]);
+    // the caret is as tall as a letter, on the baseline, and the leading is
+    // the line's
     assert.deepStrictEqual(layout.caretPosition(0), {
       x: 0,
-      y: 0,
-      height: 25,
+      y: 2.5,
+      height: 20,
       line: 0,
     });
     assert.strictEqual(layout.indexAt(40, 10), 0);
@@ -130,7 +132,7 @@ describe('an empty paragraph on the Cocoa backend', () => {
     const again = manager.layout([{ text: '', ...base }], base);
     assert.strictEqual(native.calls.length, 1, 'the second is a cache hit');
     assert.deepStrictEqual(again.lines, first.lines);
-    assert.strictEqual(again.caretPosition(0).height, 25);
+    assert.strictEqual(again.caretPosition(0).height, 20);
   });
 
   test('leaves a paragraph with text in it to the native', () => {
@@ -138,7 +140,13 @@ describe('an empty paragraph on the Cocoa backend', () => {
     const layout = manager.layout('ab', base);
     assert.strictEqual(layout.lines.length, 1);
     assert.strictEqual(layout.lines[0].height, 16);
-    assert.strictEqual(layout.caretPosition(1).height, 0, "the native's");
+    // the native says where along the line, the line how far up and down
+    assert.deepStrictEqual(layout.caretPosition(1), {
+      x: 0,
+      y: 0,
+      height: 16,
+      line: 0,
+    });
   });
 });
 
@@ -181,7 +189,9 @@ describe(
         const lettered = letter.caretPosition(0);
         assert.strictEqual(caret.y, lettered.y);
         assert.strictEqual(caret.height, lettered.height);
-        assert.ok(caret.height > 40, `a caret ${caret.height} tall`);
+        const [line] = letter.lines;
+        assert.strictEqual(caret.y, line.baseline - line.ascent);
+        assert.strictEqual(caret.height, line.ascent + line.descent);
       });
     }
 

@@ -16,6 +16,7 @@
 // speak. DirectWrite is UTF-16 end to end, like CoreText, so the conversion
 // happens at this boundary and nowhere else.
 import { cssColorStraight } from 'ntk/color';
+import { caretOnLine } from '../backend/caret.js';
 
 // REACT_X11_WIN32_DEBUG=1 reports the size each paragraph is shaped at, which
 // is how to tell a scale that never reached the text engine from one that did.
@@ -465,10 +466,11 @@ class Win32TextLayout {
 
   caretPosition(cp) {
     const unit = this._cuOf(cp);
-    return this._native.layoutCaret(
+    const caret = this._native.layoutCaret(
       this._handle,
       Math.min(unit, this._keptEnd ?? unit),
     );
+    return caretOnLine(caret, this.lines);
   }
 
   /**
