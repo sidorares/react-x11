@@ -738,9 +738,9 @@ const stamp = {
 Keep the object for as long as the picture is the same, since the native cursor
 is cached by it, and hand over a new one to change it. The picture is sized for
 the display, up to 256 device pixels a side. The fallback is shown where the
-backend cannot draw one: an ntk, AppKit or Windows bridge without picture
-cursors, or a Wayland compositor without `cursor-shape`, which has no way back
-to a named cursor afterwards.
+backend cannot draw one: an ntk before 8.34.0, a `@windowkit/appkit` before
+0.42.0 or a `@windowkit/win32` before 0.0.10, or a Wayland compositor without
+`cursor-shape`, which has no way back to a named cursor afterwards.
 
 ## Drag and drop {#drag-and-drop}
 
