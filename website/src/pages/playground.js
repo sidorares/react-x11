@@ -78,6 +78,13 @@ export default function Playground() {
           <strong>Share</strong> to get a link that carries the whole snippet in
           its query string — there is no server storing any of this.
         </p>
+        <Heading as="h2">Check a shared link before sending it</Heading>
+        <p>
+          If Share puts the link in the address bar, copy it from there. Paste
+          the full link into a new tab and check that the editor loads your
+          snippet. Click Run to try it, then include any clicks or keystrokes
+          the recipient needs to repeat.
+        </p>
         <div className={styles.perfNote}>
           <strong>This is the slow way to run react-x11.</strong> Everything
           here is emulation: the X server is JavaScript, rasterizing into a

@@ -139,6 +139,7 @@ export default function LiveDemoImpl({
             Share
           </button>
           <span
+            role="status"
             className={clsx(
               styles.hint,
               shareState && !shareState.ok && styles.hintError,
