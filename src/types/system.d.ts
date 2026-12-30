@@ -154,6 +154,32 @@ export function useWindowState(
   ref?: RefObject<NtkWindow | DrawnNode | null> | null,
 ): WindowState;
 
+/** A window's title bar, where the app draws in it. Logical pixels. */
+export interface TitleBar {
+  /** The app is drawing in the title bar; false wherever it cannot. */
+  overlay: boolean;
+  /** The bar's height, to draw into; 0 without an overlay. */
+  height: number;
+  /** To keep clear of the window buttons; 0 in full screen. */
+  insetLeft: number;
+  insetRight: number;
+}
+
+/**
+ * The title bar of a `<window titleBar="overlay">`.
+ *
+ * ```tsx
+ * const bar = useTitleBar();
+ * <box style={{ height: bar.height, paddingLeft: bar.insetLeft }} />
+ * ```
+ *
+ * Every number is 0 without an overlay, so a tree written for one renders
+ * under the system's title bar unchanged.
+ */
+export function useTitleBar(
+  ref?: RefObject<NtkWindow | DrawnNode | null> | null,
+): TitleBar;
+
 // --------------------------------------------------------------------------
 // Idle and inhibition
 // --------------------------------------------------------------------------

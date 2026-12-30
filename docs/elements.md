@@ -188,26 +188,27 @@ A real toplevel window — an X11 window, an `NSWindow` on the Cocoa
 backend, an HWND on win32 or an `xdg_toplevel` on Wayland; the flex, paint
 and event root for its subtree.
 
-| prop                        |                                                                                                               |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `title`                     | window title (`_NET_WM_NAME` in UTF-8; on X11 the legacy `WM_NAME` too, `COMPOUND_TEXT` past Latin-1)         |
-| `width`, `height`, `x`, `y` | geometry, not yoga style; a size is pixels or `'auto'` (default, [below](#natural-size))                      |
-| `backgroundColor`           | full-window clear color (default white)                                                                       |
-| `onResize(ev)`              | the geometry changed; the tree reflows itself. Fires for **moves** too                                        |
-| `onExpose(ev)`              | after a repaint was required                                                                                  |
-| `onCloseRequest(ev)`        | WM close button; replaces the default answer                                                                  |
-| `states`                    | EWMH `_NET_WM_STATE`, controlled                                                                              |
-| `fullscreen`, `alwaysOnTop` | boolean sugar for two of those states                                                                         |
-| `excludeFromCapture`        | kept out of screenshots and recordings; macOS only ([media](media.md#the-screen))                             |
-| `decorations`               | `false` asks the WM for no titlebar or border                                                                 |
-| `transparent`               | 32-bit ARGB visual: rounded, translucent windows                                                              |
-| `transientFor`              | ICCCM `WM_TRANSIENT_FOR`: the window this one belongs to                                                      |
-| `onStatesChange(states)`    | what the window manager actually did                                                                          |
-| `onClientMessage(ev)`       | a ClientMessage addressed to this window — EWMH, XEmbed, the tray                                             |
-| `theme`                     | palette `$token` style values resolve against, for this subtree                                               |
-| `embeddable`                | never maps itself; an embedder ([`<foreign>`](embedding.md)) does. Set by a [`<Frame>`](frame.md) pane's root |
-| `hidden`                    | realized and laid out, never mapped while true                                                                |
-| `frameRate`                 | frame pacing: `'display'` (default), `'adaptive'`, `'throughput'`, fps, `{ budget, minFps, maxFps }`          |
+| prop                         |                                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `title`                      | window title (`_NET_WM_NAME` in UTF-8; on X11 the legacy `WM_NAME` too, `COMPOUND_TEXT` past Latin-1)         |
+| `width`, `height`, `x`, `y`  | geometry, not yoga style; a size is pixels or `'auto'` (default, [below](#natural-size))                      |
+| `backgroundColor`            | full-window clear color (default white)                                                                       |
+| `onResize(ev)`               | the geometry changed; the tree reflows itself. Fires for **moves** too                                        |
+| `onExpose(ev)`               | after a repaint was required                                                                                  |
+| `onCloseRequest(ev)`         | WM close button; replaces the default answer                                                                  |
+| `states`                     | EWMH `_NET_WM_STATE`, controlled                                                                              |
+| `fullscreen`, `alwaysOnTop`  | boolean sugar for two of those states                                                                         |
+| `excludeFromCapture`         | kept out of screenshots and recordings; macOS only ([media](media.md#the-screen))                             |
+| `decorations`                | `false` asks the WM for no titlebar or border                                                                 |
+| `titleBar`, `titleBarHeight` | `'overlay'` draws the app's content in the title bar; macOS ([below](#drawing-in-the-title-bar))              |
+| `transparent`                | 32-bit ARGB visual: rounded, translucent windows                                                              |
+| `transientFor`               | ICCCM `WM_TRANSIENT_FOR`: the window this one belongs to                                                      |
+| `onStatesChange(states)`     | what the window manager actually did                                                                          |
+| `onClientMessage(ev)`        | a ClientMessage addressed to this window — EWMH, XEmbed, the tray                                             |
+| `theme`                      | palette `$token` style values resolve against, for this subtree                                               |
+| `embeddable`                 | never maps itself; an embedder ([`<foreign>`](embedding.md)) does. Set by a [`<Frame>`](frame.md) pane's root |
+| `hidden`                     | realized and laid out, never mapped while true                                                                |
+| `frameRate`                  | frame pacing: `'display'` (default), `'adaptive'`, `'throughput'`, fps, `{ budget, minFps, maxFps }`          |
 
 Each is described below. A geometry change sends only what changed, so a
 new size leaves the window where the window manager or the user put it.
@@ -225,6 +226,7 @@ does differs, since macOS has none:
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `minWidth`/`minHeight`/`maxWidth`/`maxHeight`     | honoured                                                                                                      |
 | `resizable`, `decorations`                        | honoured, but read **once, at creation**                                                                      |
+| `titleBar`, `titleBarHeight`                      | honoured, at creation and on change ([above](#drawing-in-the-title-bar))                                      |
 | `transparent`, `borderRadius`                     | always available: every window composites                                                                     |
 | `states: ['demands_attention']`                   | the Dock bounce, held until the state is removed                                                              |
 | `fullscreen`, `states: ['maximized' \| 'hidden']` | the full-screen Space, the zoom, the Dock                                                                     |
@@ -434,6 +436,70 @@ got:
 `ev.previous` is the geometry these compare against. Once a reparenting
 window manager has framed the window, `ev.x`/`ev.y` are frame-relative, not
 screen coordinates.
+
+### Drawing in the title bar
+
+A browser puts its tabs where the title bar is. `titleBar="overlay"` does
+that: the window's content covers the whole window, title bar included, and
+the system draws only the window buttons over it.
+
+```jsx
+function Chrome() {
+  const bar = useTitleBar();
+  return (
+    <box
+      style={{
+        flexDirection: 'row',
+        height: bar.height,
+        paddingLeft: bar.insetLeft,
+        paddingRight: bar.insetRight,
+      }}
+    >
+      <Tab onClick={…} />
+      <Tab onClick={…} />
+    </box>
+  );
+}
+
+<window titleBar="overlay" titleBarHeight={40} title="Browser">
+  <Chrome />
+  …
+</window>;
+```
+
+`useTitleBar(ref?)` answers, in logical pixels:
+
+|                           |                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| `overlay`                 | the app is drawing in the title bar                                           |
+| `height`                  | the bar's, to draw into: `titleBarHeight`, or the system's 28                 |
+| `insetLeft`, `insetRight` | to keep clear of the window buttons; a right-to-left system has them on right |
+
+Without an overlay every number is 0, so the same tree renders under the
+system's title bar unchanged. That is the answer on X11, Wayland and Windows
+today, and for a popup or a `decorations={false}` window anywhere. In full
+screen the insets are 0, since the buttons are in the bar that slides in.
+
+**Where the window moves from.** The bar drags the window, and whatever in it
+takes presses keeps them without saying anything: a node with `onClick`,
+`onMouseDown`, `onMouseUp`, `onContextMenu` or `onDragStart`, a `draggable`
+one, and a focusable one. A node that holds the whole bar is its container
+rather than a control in it, and keeps nothing — a root with an
+`onContextMenu`, a map drawn under the bar. Everything else is said with the
+`windowDrag` style, CSS's `app-region`:
+
+```jsx
+<box style={{ windowDrag: 'drag' }}>{/* a sidebar header that drags */}</box>
+<box style={{ windowDrag: 'no-drag' }}>{/* a strip that never does */}</box>
+```
+
+A press that moves the window is not the app's: no `onMouseDown`, no click,
+and nothing under it changes. A menu that holds the grab closes, as for any
+press outside it. A double-click zooms or minimizes, as the user set it in
+System Settings.
+
+The title is still the window's in the Dock and in Mission Control; the
+system just does not draw it, so draw it yourself if it should be seen.
 
 ### Stacking
 

@@ -459,6 +459,17 @@ export interface WindowProps
    */
   excludeFromCapture?: boolean;
   /**
+   * `'overlay'` draws the window's content in its title bar, under the
+   * window buttons, where the platform can: macOS. `useTitleBar()` says the
+   * height to draw into and what to keep clear of, and `windowDrag` in a
+   * style where a press moves the window. Elsewhere, and by default, the
+   * title bar is the system's.
+   */
+  titleBar?: 'system' | 'overlay';
+  /** The height of an overlaid title bar, logical pixels; the buttons are
+   * centred in it. By default the system's own, 28. */
+  titleBarHeight?: number;
+  /**
    * `false` asks for no titlebar or border, via `_MOTIF_WM_HINTS`. Honoured
    * by Mutter, KWin, Xfwm, Openbox and i3; a WM that ignores the hint
    * simply decorates the window.

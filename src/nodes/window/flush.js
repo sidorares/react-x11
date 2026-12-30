@@ -320,6 +320,8 @@ export class WindowFlush {
     // layer claims the bitmap under it in this very frame. Feature-detected
     // like `presentFrame`; an ntk window has no such half.
     this.window.prepareFrame?.(this, layoutRan);
+    // and a window that draws in its title bar is told where it moves from
+    this._syncDragRegions();
     // any node this pass laid out may be what an open popup is anchored to
     // — or what a pointer that has not moved is over now (`flush`)
     if (layoutRan) {

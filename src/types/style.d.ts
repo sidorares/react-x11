@@ -658,6 +658,12 @@ export interface StyleProperties extends LayoutStyle, PaintStyle, TextStyle {
   cursor?: Cursor;
   pointerEvents?: PointerEvents;
   /**
+   * Whether a press here moves a window that draws in its title bar
+   * (`<window titleBar="overlay">`), CSS's `app-region`. The bar itself
+   * moves it unless something there takes presses of its own.
+   */
+  windowDrag?: 'drag' | 'no-drag';
+  /**
    * Hit testing only: it never grows the drawing and never reaches yoga, so
    * a 16px control can have a 24px target without the layout moving.
    */

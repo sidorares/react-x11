@@ -61,6 +61,7 @@ import type {
   StyleColor,
   SystemLocale,
   WindowState,
+  TitleBar,
   WindowStateName,
 } from 'react-x11';
 import {
@@ -137,6 +138,7 @@ import {
   useScreens,
   useSessionBus,
   useSystemBus,
+  useTitleBar,
   useWindowState,
   keepAwake,
   systemLocale,
@@ -2200,6 +2202,23 @@ function _System() {
   // @ts-expect-error — `visible` is a boolean, not a rect
   const bad: object = exact.visible;
   void [states, desktop, bad];
+
+  // The same two forms, and all zeros where the system keeps its title bar.
+  const bar: TitleBar = useTitleBar();
+  const inRef: TitleBar = useTitleBar(win);
+  const inset: number = bar.insetLeft + bar.insetRight + inRef.height;
+  void [inset, bar.overlay];
+  void (
+    <window titleBar="overlay" titleBarHeight={46}>
+      <box style={{ windowDrag: 'drag' }}>
+        <box style={{ windowDrag: 'no-drag' }} />
+      </box>
+    </window>
+  );
+  // @ts-expect-error — 'system' or 'overlay'
+  void (<window titleBar="hidden" />);
+  // @ts-expect-error — 'drag' or 'no-drag'
+  void (<box style={{ windowDrag: 'none' }} />);
 
   const away: boolean = useIdle(5 * 60_000);
   useKeepAwake(away, 'Rendering');

@@ -79,6 +79,10 @@ macOS has no separate window manager, so what one does is where the backends
 part company. The per-prop list is
 [elements.md](elements.md#on-the-cocoa-backend); in short:
 
+- **Drawn in**: `<window titleBar="overlay">` draws the app's content under
+  the traffic lights, the way a browser has its tabs, with `useTitleBar()`
+  and the `windowDrag` style
+  ([elements.md](elements.md#drawing-in-the-title-bar)).
 - **Maps**: `<window>` is an `NSWindow` that places itself (`x`/`y` work),
   min/max sizes are its own, and its size is a whole number of points,
   rounded up. `resizable` and `decorations` are read once, at creation.

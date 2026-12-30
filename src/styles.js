@@ -629,6 +629,9 @@ const STYLE_PROPS = new Set([
   // moving pointerEvents into style for the same reason
   'cursor',
   'pointerEvents',
+  // Whether a press here moves a window that draws in its title bar — CSS's
+  // `app-region`. Neither layout nor paint (nodes/window/dragregions.js).
+  'windowDrag',
   // How far outside the box the pointer still counts as hitting it. Neither
   // layout nor paint — the one thing it must never do is grow the visuals,
   // since the whole point is a 24px target under a 16px control.
@@ -947,6 +950,7 @@ export function paintsCurrentColor(style) {
 // `display: 'none'` for a table row and `'hidden'` for everything else, and
 // both of those are already a word here.
 const VISIBILITIES = new Set(['visible', 'hidden']);
+const WINDOW_DRAGS = new Set(['drag', 'no-drag']);
 
 function validateValue(key, value, where) {
   // A shorthand — or a longhand written with several values, `padding:
@@ -997,6 +1001,13 @@ function validateValue(key, value, where) {
       throw locate(err, where);
     }
     return;
+  }
+  if (key === 'windowDrag') {
+    if (value == null || WINDOW_DRAGS.has(value) || isToken(value)) return;
+    throw new Error(
+      `react-x11: invalid windowDrag ${JSON.stringify(value)} in ${where} ` +
+        `(expected 'drag' or 'no-drag')`,
+    );
   }
   if (key === 'borderStyle') {
     if (value == null || LINE_STYLES.has(value) || isToken(value)) return;
@@ -1437,6 +1448,7 @@ const NOT_ANIMATABLE = new Set([
   'overflow',
   'cursor',
   'pointerEvents',
+  'windowDrag',
   // a keyword, and a subtree is drawn or it is not: it snaps
   'visibility',
   'borderStyle',
