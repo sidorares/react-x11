@@ -13,6 +13,7 @@ import type {
   TextSelectionSnapshot,
 } from './types/nodes.js';
 import type {
+  Cursor,
   FontStyle,
   FontWeight,
   Style,
@@ -1128,16 +1129,32 @@ export declare class Node {
   composes?: boolean;
   /** The cursor to show over this element when nothing in the style says
    * otherwise — `'text'` for something editable. A `cursor` style wins. */
-  defaultCursor?: string;
+  defaultCursor?: Cursor;
   /**
    * The cursor for a point inside this element, for one that draws parts
    * only it can tell apart — a link in a document, a handle in a graph, the
    * text in an editor. Asked on every motion over it, with the pointer in
    * device pixels, the unit `abs` is in. Null says nothing in particular is
    * there, and `defaultCursor` answers. A `cursor` style still wins, and a
-   * capture holding the pointer freezes the cursor with the rest of hover.
+   * capture holding the pointer freezes the cursor with the rest of hover,
+   * unless the element has `capturedCursorAt`.
+   *
+   * A picture in place of a name is shown where the backend can show one,
+   * and its `fallback` elsewhere. Return the same object for the same
+   * picture: it is what the native cursor is cached by.
    */
-  cursorAt?(x: number, y: number): string | null;
+  cursorAt?(x: number, y: number): Cursor | null;
+  /**
+   * `cursorAt` for while this element holds the pointer capture, asked on
+   * every motion of the gesture wherever the pointer is. An element without
+   * it keeps the cursor the gesture began with.
+   */
+  capturedCursorAt?(x: number, y: number): Cursor | null;
+  /**
+   * The answer of `cursorAt` changed with the pointer standing still: it is
+   * asked again for the point the pointer was last at.
+   */
+  cursorChanged(): void;
   /**
    * The ARIA role this element is when the application writes none — the
    * registered-element counterpart of `<textinput>` defaulting to

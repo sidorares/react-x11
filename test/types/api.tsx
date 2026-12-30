@@ -200,6 +200,17 @@ const s = createStyles({
   trimmed: { fontSize: 20, textBoxTrim: 'cap-alphabetic', padding: 8 },
   // one line, ending in a `…` rather than mid-glyph (#350)
   cell: { textWrap: 'nowrap', textOverflow: 'ellipsis' },
+  // a cursor made of a picture, in place of a name
+  stamp: {
+    cursor: {
+      width: 1,
+      height: 1,
+      data: new Uint8Array(4),
+      hotX: 0,
+      scale: 2,
+      fallback: 'grabbing',
+    },
+  },
   // and the clamp, which is a count rather than a keyword
   blurb: { maxLines: 3, textOverflow: 'ellipsis' },
   // issue #588: a readout that holds its width, and spaced caps

@@ -177,6 +177,7 @@ export class WaylandApp extends EventEmitter {
     app.layerShell = await conn.bind('zwlr_layer_shell_v1');
     app.shm = await conn.bind('wl_shm');
     app.seat = await WaylandSeat.bind(conn);
+    app.seat.useCursorPictures(app);
     app.input = new InputRouter(app);
     // both drive the router through the seat's own pointer events
     app.touch = WaylandTouch.attach(app.seat);

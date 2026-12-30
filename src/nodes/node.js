@@ -984,6 +984,16 @@ export class Node {
     a11yHooks.propsChanged?.(this);
   }
 
+  /**
+   * The cursor this element answers with (`cursorAt`) changed with the
+   * pointer standing still — a picture it was waiting for arrived, or what
+   * is under the pointer now asks for another. It is asked again for the
+   * point the pointer was last at, and the window shows the answer.
+   */
+  cursorChanged() {
+    this.root?.events?.refreshCursor(true);
+  }
+
   /** Where focus for this node lives: its own window's EventManager, or —
    * inside a `<popup>`, which never receives the X input focus — the owner
    * window's (see EventManager.focusManager). */

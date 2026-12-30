@@ -42,6 +42,8 @@ import { Decorations } from './decorations.js';
 import { appearanceSnapshot } from '../appearance.js';
 import { decorationPolicy } from './ssd.js';
 import { layerRoleFor } from './layershell.js';
+import { showCursor } from './seat.js';
+import { devicePicture } from '../cursor.js';
 
 // What the X11 window has and this one does not — `getProperty`,
 // `setProperty`, `selectXI2`, `grabKeyboard`, `setBackgroundPixel`,
@@ -1024,16 +1026,29 @@ export class WaylandBackendWindow extends EventEmitter {
     return this.app.dnd?.beginDrag(this, session) ?? null;
   }
 
-  /** The tree's cursor over the content. */
+  /** The tree's cursor over the content: a name, or `{ picture, scale }`. */
   setCursor(name) {
     this.treeCursor = name ?? 'default';
     if (
       this.app.input?.pointerWindow === this &&
       !this.app.input._frameCursor
     ) {
-      this.app.seat.setCursor(this.treeCursor);
+      showCursor(this.app.seat, this.treeCursor);
     }
     return this;
+  }
+
+  /** The tree's cursor as a picture. */
+  setCursorImage(image, displayScale) {
+    const picture = devicePicture(image, displayScale);
+    this.treeCursor = { picture, scale: displayScale };
+    if (
+      this.app.input?.pointerWindow === this &&
+      !this.app.input._frameCursor
+    ) {
+      return showCursor(this.app.seat, this.treeCursor);
+    }
+    return true;
   }
 
   /**

@@ -24,6 +24,7 @@
 // themselves never repeat) and the modifier state, which arrives as its own
 // event rather than on each key.
 
+import { SHM_FORMAT, ShmBuffer } from './shm.js';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { XkbKeymap, REAL_MODS, layoutsFromKeymap } from './xkb.js';
@@ -153,6 +154,33 @@ export const CURSOR_SHAPES = {
   plus: 7,
 };
 
+/** A window's cursor, a name or `{ picture, scale }`, on a seat. */
+export function showCursor(seat, cursor) {
+  if (typeof cursor === 'string') {
+    seat.setCursor(cursor);
+    return true;
+  }
+  if (seat.setCursorImage(cursor.picture, cursor.scale)) return true;
+  seat.setCursor(cursor.picture.fallback ?? 'default');
+  return false;
+}
+
+/** How many cursor pictures are kept in shared memory. */
+const CURSOR_BUFFERS = 16;
+
+/** `WL_SHM_FORMAT_ARGB8888`'s bytes: B, G, R, A, premultiplied. */
+function premultipliedBGRA({ width, height, data }) {
+  const out = new Uint8Array(width * height * 4);
+  for (let i = 0; i < out.length; i += 4) {
+    const a = data[i + 3];
+    out[i] = Math.round((data[i + 2] * a) / 255);
+    out[i + 1] = Math.round((data[i + 1] * a) / 255);
+    out[i + 2] = Math.round((data[i] * a) / 255);
+    out[i + 3] = a;
+  }
+  return out;
+}
+
 /** One wheel notch, in the scroll units `wl_pointer.axis` reports. */
 const NOTCH = 10;
 
@@ -170,6 +198,14 @@ export class WaylandSeat extends EventEmitter {
     this._cursorShapes = cursorShapes;
     this._cursorDevice = null;
     this._cursor = 'default';
+    /** `{ picture, scale }` while the pointer is a picture, `_cursor` being
+     *  its fallback name for what only shows names (tablet.js) */
+    this._image = null;
+    this._drawing = null;
+    this._cursorSurface = null;
+    this._cursorViewport = null;
+    /** device picture -> ShmBuffer, the last few shown */
+    this._cursorBuffers = new Map();
     /** the serial of the most recent input event — what move/resize/popups need */
     this.lastSerial = 0;
     /** serial of the most recent pointer press or key press specifically */
@@ -387,13 +423,101 @@ export class WaylandSeat extends EventEmitter {
    */
   setCursor(name) {
     this._cursor = name ?? 'default';
+    this._image = null;
     if (this.pointerSurface != null) this._applyCursor(this.lastSerial);
     // a tablet tool in proximity has a cursor of its own and follows this one
     this.emit('cursor', this._cursor);
   }
 
+  /**
+   * What a picture needs to be shown: a surface to draw it on and memory to
+   * put it in. Set by the app once it has bound them.
+   */
+  useCursorPictures({ compositor, shm, viewporter = null }) {
+    this._drawing = compositor && shm ? { compositor, shm, viewporter } : null;
+  }
+
+  /**
+   * The pointer as a picture, in device pixels of a display at `scale`.
+   * Answers false where it cannot be shown. Without cursor-shape there is no
+   * way back to a named cursor from a picture, so there a picture is
+   * refused.
+   */
+  setCursorImage(picture, scale = 1) {
+    if (!this._drawing || !this._cursorDevice) return false;
+    this._image = { picture, scale };
+    this._cursor = picture.fallback ?? 'default';
+    try {
+      if (this.pointerSurface != null) this._applyCursor(this.lastSerial);
+    } catch {
+      // no shared memory to draw it in: the caller shows the fallback
+      this._image = null;
+      return false;
+    }
+    this.emit('cursor', this._cursor);
+    return true;
+  }
+
+  _applyImage(serial) {
+    const { picture, scale } = this._image;
+    const { compositor, shm, viewporter } = this._drawing;
+    const surface = (this._cursorSurface ??= compositor.$.create_surface());
+    let buffer = this._cursorBuffers.get(picture);
+    if (!buffer) {
+      buffer = new ShmBuffer({
+        shm,
+        width: picture.width,
+        height: picture.height,
+        format: SHM_FORMAT.ARGB8888,
+        name: 'react-x11-cursor',
+      });
+      buffer.write(premultipliedBGRA(picture));
+    }
+    // the young end, so the one on screen is the last to go
+    this._cursorBuffers.delete(picture);
+    this._cursorBuffers.set(picture, buffer);
+    if (this._cursorBuffers.size > CURSOR_BUFFERS) {
+      const [oldest, old] = this._cursorBuffers.entries().next().value;
+      this._cursorBuffers.delete(oldest);
+      old.destroy();
+    }
+
+    // The surface's own units are logical: a viewport says how large the
+    // device pixels are shown, at any scale; without one a whole scale can,
+    // where the picture divides by it, and otherwise a pixel is a unit.
+    let shown = 1;
+    if (viewporter) {
+      this._cursorViewport ??= viewporter.$.get_viewport(surface.id);
+      this._cursorViewport.$.set_destination(
+        Math.max(1, Math.round(picture.width / scale)),
+        Math.max(1, Math.round(picture.height / scale)),
+      );
+      shown = scale;
+    } else if (surface.version >= 3) {
+      const whole =
+        Number.isInteger(scale) &&
+        picture.width % scale === 0 &&
+        picture.height % scale === 0;
+      shown = whole ? scale : 1;
+      surface.$.set_buffer_scale(shown);
+    }
+    surface.$.attach(buffer.buffer.id, 0, 0);
+    surface.$.damage(0, 0, 0x7fffffff, 0x7fffffff);
+    surface.$.commit();
+    this.pointer.$.set_cursor(
+      serial,
+      surface.id,
+      Math.round((picture.hotX ?? 0) / shown),
+      Math.round((picture.hotY ?? 0) / shown),
+    );
+  }
+
   _applyCursor(serial) {
     if (!this.pointer) return;
+    if (this._image) {
+      this._applyImage(serial);
+      return;
+    }
     const name = this._cursor;
     if (name === 'none') {
       // a null surface hides the cursor

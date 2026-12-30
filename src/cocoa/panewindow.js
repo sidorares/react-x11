@@ -304,6 +304,11 @@ export class CocoaPaneWindow {
     this._post({ type: 'pane-cursor', cursor: name ?? null });
   }
 
+  /** A picture goes to the host as it is, which sizes it for its display. */
+  setCursorImage(image) {
+    this.setCursor(image);
+  }
+
   /**
    * Tab off an end of the pane's order, handed to the host, which goes on
    * from the `<Frame>`'s box as from any stop of its own
