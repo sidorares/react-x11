@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.20.1](https://github.com/sidorares/react-x11/compare/v3.20.0...v3.20.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cocoa:** a long paragraph in a variable face keeps its font's rules ([#1162](https://github.com/sidorares/react-x11/issues/1162)) ([803c2f6](https://github.com/sidorares/react-x11/commit/803c2f667bb9e308a546c3644b01c4d0bea74840))
+* **deps:** picture cursors on macOS and Windows, with @windowkit/appkit ^0.42.0, @windowkit/win32 ^0.0.10 and ntk ^8.34.0 ([#1161](https://github.com/sidorares/react-x11/issues/1161)) ([d6c62c0](https://github.com/sidorares/react-x11/commit/d6c62c0adbd60af4a1dc15af23e647168e65719c))
+
 ## [3.20.0](https://github.com/sidorares/react-x11/compare/v3.19.0...v3.20.0) (2026-12-30)
 
 
