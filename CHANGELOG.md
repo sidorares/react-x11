@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.20.0](https://github.com/sidorares/react-x11/compare/v3.19.0...v3.20.0) (2026-12-30)
+
+
+### Features
+
+* picture cursors, and a captured element can answer for its cursor ([#1159](https://github.com/sidorares/react-x11/issues/1159)) ([b3e7c2d](https://github.com/sidorares/react-x11/commit/b3e7c2d9395c6efb20bea156cc52991ca1fafe34))
+
 ## [3.19.0](https://github.com/sidorares/react-x11/compare/v3.18.1...v3.19.0) (2026-12-29)
 
 
