@@ -965,11 +965,22 @@ export class CocoaFontManager {
    * cached per face key.
    */
   _faceFont(face, size, variations) {
+    // an instance ntk cut of a variable face is that face at its axis values:
+    // its own bytes are the default instance's
+    if (face.variationOf) {
+      variations = { ...face.variationCoords, ...variations };
+      face = face.variationOf;
+    }
     // a loaded file's face that `_loadedFile` opened: drawn with the very
     // font it was loaded as. By PostScript name CoreText would answer with
     // another of that name, and web fonts often share one
     const loaded = this._fileCg.get(face);
-    if (loaded !== undefined) return this._registeredHandle(loaded, size);
+    if (loaded !== undefined) {
+      return this._withVariations(
+        this._registeredHandle(loaded, size),
+        variations,
+      );
+    }
     const key = face.key ?? `${face.path ?? ''}#${face.postscriptName ?? ''}`;
     let entry = this._byKey.get(key);
     if (!entry) {

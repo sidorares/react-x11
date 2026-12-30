@@ -668,8 +668,11 @@ implements it over CoreText, the optional `coverage()` (#673) included:
   (`src/cocoa/longtext.js`), which answers this contract already, and its
   runs are drawn with `drawGlyphs` by the CGFont each face was loaded as
   (by PostScript name CoreText may answer another face). System faces are
-  left to CoreText, whose bytes ntk does not have; so are variable ones,
-  until a drawn instance is matched to the shaped one. Splitting a long
+  left to CoreText, whose bytes ntk does not have. A variable face is shaped
+  by ntk at an instance of the span's `variations`, and drawn by CoreText as
+  the loaded face at that instance's axis values (`_faceFont` reads ntk's
+  `variationOf` and `variationCoords`), so glyph ids and outlines agree.
+  Splitting a long
   paragraph for CoreText at its hard breaks would fix those too, and is not
   done. Long prose costs no more this way: 100,000 characters wrapped took
   70 ms against CoreText's 900.
