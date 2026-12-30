@@ -631,6 +631,21 @@ export class CocoaWindow {
     this._native.setCursor(String(name ?? 'default'));
   }
 
+  /** A picture as the pointer: AppKit sizes it in points, `image.scale` of
+   *  its pixels to each, and the display draws them as it can. */
+  setCursorImage(image) {
+    if (typeof this._native.setCursorImage !== 'function') return false;
+    this._native.setCursorImage(
+      image.data,
+      image.width,
+      image.height,
+      image.hotX ?? 0,
+      image.hotY ?? 0,
+      image.scale ?? 1,
+    );
+    return true;
+  }
+
   grabPointer(options, cb) {
     this.app._grabWindow = this;
     cb?.(null, 0);

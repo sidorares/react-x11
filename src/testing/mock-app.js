@@ -369,6 +369,10 @@ export function createMockApp() {
           wnd.cursor = name;
           wnd.calls.push(['setCursor', name]);
         },
+        setCursorImage(image, scale) {
+          wnd.cursor = image;
+          wnd.calls.push(['setCursorImage', image, scale]);
+        },
         getContext() {
           return ctx;
         },

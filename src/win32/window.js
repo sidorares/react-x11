@@ -17,6 +17,7 @@
 // for free.
 import { BackendContext2D } from '../backend/context2d.js';
 import { Win32DropTransport, dragSpec } from './dnd.js';
+import { devicePicture } from '../cursor.js';
 
 // REACT_X11_WIN32_DEBUG=1 reports every frame and what it drew into. A window
 // that stays blank on this backend has a short list of causes — no frame
@@ -425,6 +426,22 @@ export class Win32Window {
   setCursor(name) {
     this.cursor = name;
     this._native.setCursor?.(this.id, name);
+  }
+
+  /** A picture as the pointer, in the display's own pixels. */
+  setCursorImage(image, displayScale) {
+    if (typeof this._native.setCursorImage !== 'function') return false;
+    const picture = devicePicture(image, displayScale);
+    this.cursor = picture;
+    this._native.setCursorImage(
+      this.id,
+      picture.data,
+      picture.width,
+      picture.height,
+      picture.hotX ?? 0,
+      picture.hotY ?? 0,
+    );
+    return true;
   }
 
   /**

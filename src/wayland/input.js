@@ -28,6 +28,7 @@
 import { Decorations } from './decorations.js';
 import { XkbKeymap } from './xkb.js';
 import { TOPLEVEL_STATE } from './window.js';
+import { showCursor } from './seat.js';
 
 export class InputRouter {
   /**
@@ -166,7 +167,7 @@ export class InputRouter {
     const want = hit.kind === 'content' ? null : Decorations.cursorFor(hit);
     if (want !== this._frameCursor) {
       this._frameCursor = want;
-      this.seat.setCursor(want ?? win.treeCursor ?? 'default');
+      showCursor(this.seat, want ?? win.treeCursor ?? 'default');
     }
     return hit;
   }

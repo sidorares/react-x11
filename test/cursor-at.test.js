@@ -10,6 +10,7 @@ import { test } from 'node:test';
 
 import React from 'react';
 
+import { devicePicture } from '../src/cursor.js';
 import { createRoot } from '../src/index.js';
 import {
   createMockApp,
@@ -123,4 +124,131 @@ test('a cursor style changed by the press still shows while the capture holds', 
   assert.equal(wnd.cursor, 'grabbing');
   pressButton(wnd, 60, 50, { press: false });
   await root.unmount();
+});
+
+test('an element with capturedCursorAt is asked while it holds the capture', async () => {
+  const { root, wnd, pane, asked } = await mount(
+    {},
+    { onMouseDown: (ev) => ev.capturePointer() },
+  );
+  const held = [];
+  pane.capturedCursorAt = (x, y) => {
+    held.push([x, y]);
+    return x < 100 ? 'grabbing' : 'not-allowed';
+  };
+  moveMouse(wnd, 40, 50);
+  pressButton(wnd, 40, 50, { release: false });
+  const before = asked.length;
+  moveMouse(wnd, 60, 50);
+  assert.equal(wnd.cursor, 'grabbing');
+  moveMouse(wnd, 150, 50);
+  assert.equal(wnd.cursor, 'not-allowed');
+  assert.deepEqual(held.at(-1), [150, 50]);
+  assert.equal(asked.length, before, 'cursorAt is not asked while captured');
+  pressButton(wnd, 150, 50, { press: false });
+  moveMouse(wnd, 40, 50);
+  assert.equal(wnd.cursor, 'pointer');
+  await root.unmount();
+});
+
+test('cursorChanged asks again with the pointer standing still', async () => {
+  const { root, wnd, pane } = await mount();
+  let answer = 'pointer';
+  pane.cursorAt = () => answer;
+  moveMouse(wnd, 40, 50);
+  answer = 'wait';
+  assert.equal(wnd.cursor, 'pointer');
+  pane.cursorChanged();
+  assert.equal(wnd.cursor, 'wait');
+  await root.unmount();
+});
+
+const picture = (extra = {}) => ({
+  width: 2,
+  height: 2,
+  data: new Uint8Array(16).fill(200),
+  hotX: 1,
+  hotY: 1,
+  fallback: 'crosshair',
+  ...extra,
+});
+
+const calls = (wnd, name) => wnd.calls.filter((c) => c[0] === name);
+
+test('a picture is handed to the window as a picture, once', async () => {
+  const { root, wnd, pane } = await mount();
+  const image = picture();
+  pane.cursorAt = () => image;
+  moveMouse(wnd, 40, 50);
+  moveMouse(wnd, 60, 50);
+  assert.deepEqual(calls(wnd, 'setCursorImage'), [
+    ['setCursorImage', image, 1],
+  ]);
+  await root.unmount();
+});
+
+test('a window that shows no picture shows its fallback', async () => {
+  const { root, wnd, pane } = await mount();
+  wnd.setCursorImage = () => false;
+  pane.cursorAt = () => picture();
+  moveMouse(wnd, 40, 50);
+  assert.equal(wnd.cursor, 'crosshair');
+  await root.unmount();
+});
+
+test('a broken picture or an unknown name does not throw out of the motion', async (t) => {
+  const warnings = [];
+  t.mock.method(console, 'warn', (m) => warnings.push(m));
+  const { root, wnd, pane } = await mount();
+  pane.cursorAt = (x) =>
+    x < 100 ? picture({ data: new Uint8Array(3) }) : 'bogus-name';
+  const set = wnd.setCursor;
+  wnd.setCursor = (name) => {
+    if (name === 'bogus-name') throw new Error(`unknown cursor '${name}'`);
+    set.call(wnd, name);
+  };
+  moveMouse(wnd, 40, 50);
+  assert.equal(wnd.cursor, 'crosshair');
+  moveMouse(wnd, 150, 50);
+  assert.equal(wnd.cursor, 'default');
+  assert.equal(warnings.length, 2);
+  await root.unmount();
+});
+
+test("a picture is resampled to the display's pixels", () => {
+  const data = new Uint8Array([
+    255,
+    0,
+    0,
+    255,
+    /**/ 0,
+    0,
+    0,
+    0, //
+    0,
+    0,
+    0,
+    0,
+    /**/ 0,
+    0,
+    255,
+    255,
+  ]);
+  const image = { width: 2, height: 2, data, hotX: 1, hotY: 1 };
+  assert.equal(devicePicture(image, 1), image, 'nothing to do at 1x');
+  const twice = devicePicture(image, 2);
+  assert.equal(devicePicture(image, 2), twice, 'the same object again');
+  assert.deepEqual(
+    [twice.width, twice.height, twice.hotX, twice.hotY],
+    [4, 4, 2, 2],
+  );
+  // a whole multiple repeats pixels
+  assert.deepEqual(
+    [...twice.data.slice(0, 8)],
+    [255, 0, 0, 255, 255, 0, 0, 255],
+  );
+  // a fraction blends, and a clear pixel's colour does not bleed in
+  const half = devicePicture({ ...image, scale: 2 }, 1);
+  assert.deepEqual([half.width, half.height], [1, 1]);
+  assert.deepEqual([...half.data], [128, 0, 128, 128]);
 });

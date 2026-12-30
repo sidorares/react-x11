@@ -505,8 +505,12 @@ class EditorNode extends Node {
 - **The cursor is the point's.** `defaultCursor` covers the element;
   `cursorAt(x, y)`, asked on every motion in device pixels like `abs`,
   answers one per part (a link, a handle, text), or null to fall through to
-  `defaultCursor`, then the parent. A `cursor` style still wins; a capture
-  freezes it.
+  `defaultCursor`, then the parent. A `cursor` style still wins. A capture
+  freezes it, unless the element has `capturedCursorAt(x, y)`, which the one
+  holding the capture is asked instead. Where the answer changes with the
+  pointer still, as when a picture it waited for arrives, call
+  `this.cursorChanged()`. The answer may be a
+  [picture](events.md#cursors); return the same object for the same one.
 
 ```js
 cursorAt(x, y) {

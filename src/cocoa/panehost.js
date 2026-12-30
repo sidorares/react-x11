@@ -19,6 +19,7 @@ import { HostedCapture } from './panecapture.js';
 import { HostedLayers } from './panelayers.js';
 import { HostedPlayer } from './paneplayer.js';
 import { withoutActions } from './quiet.js';
+import { applyCursor } from '../cursor.js';
 
 /** The live-resize handshake's budget when the app names none
  *  (`RESIZE_WAIT_MS`, src/cocoa/app.js). */
@@ -662,7 +663,8 @@ export class CocoaPaneHost extends PaneLayer {
   /** The cursor a tree names for one of the pane's other windows: the
    * pointer is over the window shown here, so this side sets it. */
   windowCursor(msg) {
-    this._windows.get(msg.window)?.wnd.setCursor(msg.cursor ?? 'default');
+    const wnd = this._windows.get(msg.window)?.wnd;
+    if (wnd) applyCursor(wnd, msg.cursor ?? 'default', wnd.scale ?? 1);
   }
 
   _create(msg) {

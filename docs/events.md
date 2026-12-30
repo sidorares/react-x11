@@ -582,7 +582,9 @@ onMouseUp: () => setDragging(false),
 ```
 
 Capture ends on `mouseup` (like the DOM's implicit capture), when the node
-unmounts, or on `ev.releasePointer()`. While captured, hover stays put.
+unmounts, or on `ev.releasePointer()`. While captured, hover stays put, and so
+does the cursor an element answers for the point, unless it has
+[`capturedCursorAt`](extending.md).
 
 ## Focus
 
@@ -711,11 +713,34 @@ happens.
 
 ## Cursors
 
-The `cursor` style property (`'pointer'`, `'text'`, `'wait'`, `'move'`,
-`'crosshair'`, `'ew-resize'`, `'ns-resize'`, `'grab'`, `'not-allowed'`, …) of
-the deepest hovered node applies to the window. `cursor: 'none'` hides the
-pointer (the kiosk case) — unlike naming no cursor anywhere, which inherits
-the root window's visible one.
+The `cursor` style property of the deepest hovered node applies to the window.
+It takes every keyword CSS has (`'pointer'`, `'text'`, `'grabbing'`,
+`'zoom-in'`, …), each backend showing the nearest cursor it has. `cursor:
+'none'` hides the pointer (the kiosk case) — unlike naming no cursor anywhere,
+which inherits the root window's visible one. A name the backend does not know
+shows the default and warns once in development.
+
+It also takes a picture:
+
+```js
+const stamp = {
+  width: 32,
+  height: 32,
+  data: rgba, // straight-alpha RGBA, width * height * 4 bytes
+  hotX: 16, // the pixel of the picture that is the pointer's position
+  hotY: 16,
+  scale: 1, // picture pixels to a logical pixel: 2 for a 2x drawing
+  fallback: 'crosshair', // where a picture cannot be shown
+};
+<box style={{ cursor: stamp }} />;
+```
+
+Keep the object for as long as the picture is the same, since the native cursor
+is cached by it, and hand over a new one to change it. The picture is sized for
+the display, up to 256 device pixels a side. The fallback is shown where the
+backend cannot draw one: an ntk, AppKit or Windows bridge without picture
+cursors, or a Wayland compositor without `cursor-shape`, which has no way back
+to a named cursor afterwards.
 
 ## Drag and drop {#drag-and-drop}
 

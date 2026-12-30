@@ -241,6 +241,11 @@ export class Win32PaneWindow {
     this.app._paneSend?.({ type: 'pane-cursor', cursor: name ?? null });
   }
 
+  /** A picture goes to the host as it is, which sizes it for its display. */
+  setCursorImage(image) {
+    this.setCursor(image);
+  }
+
   setSizeHints() {}
 
   /** The host sizes a pane, not the pane itself: a `<Frame>`'s box is laid

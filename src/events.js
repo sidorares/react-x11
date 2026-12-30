@@ -22,6 +22,7 @@ import {
 import { Composer, composeTableFor } from './compose.js';
 import { acceleratorKeysym } from './keyboard.js';
 import { MOD } from './keysyms.js';
+import { applyCursor } from './cursor.js';
 import { inInvisibleSubtree, isInvisible } from './visibility.js';
 
 const XK_TAB = 0xff09;
@@ -1545,12 +1546,13 @@ export class EventManager {
    * under a pointer standing still — a `<Frame>` pane's, which arrives from
    * the pane's process after the motion that changed it was answered here.
    * A point cursor is not asked again, as there is no new point: each node
-   * keeps what it last named. Nothing, once the window is gone — a pane's
-   * box lets go of its cursor as it unmounts.
+   * keeps what it last named — unless `ask`, which is an element saying its
+   * own answer changed (`Node.cursorChanged`). Nothing, once the window is
+   * gone — a pane's box lets go of its cursor as it unmounts.
    */
-  refreshCursor() {
+  refreshCursor(ask = false) {
     if (this.node.destroyed || !this.node.window) return;
-    this._updateCursor(this.hoverPath);
+    this._updateCursor(this.hoverPath, ask ? (this._pointer ?? null) : null);
   }
 
   /** Apply the deepest hovered node's cursor to the window: its `cursor`
@@ -1567,15 +1569,25 @@ export class EventManager {
     // pixels `abs` is in, as `textIndexAt` does. While a capture holds the
     // pointer it is not asked — hover is frozen for the gesture and the
     // point may be anywhere — and keeps what it named where the gesture
-    // began, while a style the press changed still shows.
-    const asking = native != null && !this._captured();
+    // began, while a style the press changed still shows. An element whose
+    // cursor follows a gesture of its own says so with `capturedCursorAt`,
+    // which is asked of the one holding the capture.
+    const captured = this._captured();
+    const asking = native != null && !captured;
     const named = (this._pointCursors ??= new WeakMap());
     let cursor = null;
     for (let i = path.length - 1; i >= 0; i--) {
       const node = path[i];
       let c = node.style.cursor;
       if (c == null && node.cursorAt) {
-        if (asking) named.set(node, node.cursorAt(native.x, native.y) ?? null);
+        if (asking) {
+          named.set(node, node.cursorAt(native.x, native.y) ?? null);
+        } else if (native != null && node === captured) {
+          if (node.capturedCursorAt) {
+            const at = node.capturedCursorAt(native.x, native.y);
+            named.set(node, at ?? null);
+          }
+        }
         c = named.get(node) ?? null;
       }
       c ??= node.defaultCursor;
@@ -1584,9 +1596,10 @@ export class EventManager {
         break;
       }
     }
+    // compared by identity, which for a picture is the object handed over
     if (cursor !== this._appliedCursor) {
       this._appliedCursor = cursor;
-      wnd.setCursor(cursor);
+      applyCursor(wnd, cursor, this.scale);
     }
   }
 

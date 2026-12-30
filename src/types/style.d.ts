@@ -157,29 +157,68 @@ export type FontStyle = 'normal' | 'italic' | 'oblique';
 export type FontWeight = number | 'normal' | 'bold';
 
 /**
- * Cursor names, as ntk maps them to the X cursor font. Any other string is
- * passed through to ntk, which may know shapes this list does not.
+ * The cursor names: every keyword CSS has for `cursor`. Any other string is
+ * passed to the backend, and one it does not know shows the default.
  */
-export type Cursor =
+export type CursorName =
   | 'default'
-  | 'pointer'
-  | 'text'
-  | 'move'
-  | 'crosshair'
-  | 'wait'
-  | 'progress'
+  | 'auto'
+  | 'none'
+  | 'context-menu'
   | 'help'
+  | 'pointer'
+  | 'progress'
+  | 'wait'
+  | 'cell'
+  | 'crosshair'
+  | 'text'
+  | 'vertical-text'
+  | 'alias'
+  | 'copy'
+  | 'move'
+  | 'no-drop'
   | 'not-allowed'
   | 'grab'
   | 'grabbing'
+  | 'e-resize'
+  | 'n-resize'
+  | 'ne-resize'
+  | 'nw-resize'
+  | 's-resize'
+  | 'se-resize'
+  | 'sw-resize'
+  | 'w-resize'
   | 'ew-resize'
   | 'ns-resize'
-  | 'nwse-resize'
   | 'nesw-resize'
+  | 'nwse-resize'
   | 'col-resize'
   | 'row-resize'
-  | 'none'
+  | 'all-scroll'
+  | 'zoom-in'
+  | 'zoom-out'
   | (string & {});
+
+/**
+ * A cursor made of a picture. Keep the object for as long as the picture is
+ * the same — the native cursor is cached by it — and hand over a new one to
+ * change it.
+ */
+export interface CursorImage {
+  width: number;
+  height: number;
+  /** Straight-alpha RGBA, `width * height * 4` bytes. */
+  data: Uint8Array | Uint8ClampedArray;
+  /** The pixel of the picture that is the pointer's position. */
+  hotX?: number;
+  hotY?: number;
+  /** Picture pixels to a logical pixel: 2 for one drawn for a 2x display. */
+  scale?: number;
+  /** Shown where the backend cannot show a picture. `'default'` if absent. */
+  fallback?: CursorName;
+}
+
+export type Cursor = CursorName | CursorImage;
 
 /**
  * Which way the boxes under this one run — CSS's `direction`.
