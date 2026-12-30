@@ -179,9 +179,10 @@ backends; compare structure and behaviour across them, not pixels.
 - **A paragraph over 10,240 characters in a font the app loaded** is shaped
   by ntk, as on X11, and drawn by CoreText. CoreText applies none of a
   font's rules to text that long, however short its lines: no ligatures, no
-  kerning, no Arabic joining. A long paragraph in a system font, in a
-  variable font, or with a character its font lacks, stays CoreText's, and
-  has no rules applied.
+  kerning, no Arabic joining. A variable font is shaped at the axis values
+  the paragraph asks for, rules that turn on them included. A long paragraph
+  in a system font, or with a character its font lacks, stays CoreText's,
+  and has no rules applied.
 - **Antialiasing is greyscale**, as macOS has drawn it since Mojave.
 - **Glyph-level drawing** (`drawGlyphs`, `positioned`, a face's
   `glyphIdFor`/`advanceOf`/`shape`/`metrics`, `fallbackFor`) answers ntk's

@@ -1,13 +1,14 @@
 // A font made here, table by table: no font the suite ships has a rule in it.
 // Its glyphs are 'a', 'b' and 'c' (ids 1 to 3), 0.6 em each, and one ligature
 // (id 4) that 'ab' becomes. Empty outlines, no name and no space: enough to be
-// shaped and measured, not to be seen.
+// shaped and measured, not to be seen. `variable` adds one axis, `wght` 100
+// to 900, that moves nothing.
 
 const u16 = (...values) => values.flatMap((v) => [(v >> 8) & 0xff, v & 0xff]);
 const u32 = (...values) => values.flatMap((v) => u16(v >>> 16, v & 0xffff));
 const tag = (name) => [...name].map((c) => c.charCodeAt(0));
 
-export function ligatureFont({ rules = true } = {}) {
+export function ligatureFont({ rules = true, variable = false } = {}) {
   const glyphs = 5;
   // one DFLT script, one feature, `liga`, naming one ligature lookup
   const script = [...u16(1), ...tag('DFLT'), ...u16(8, 4, 0, 0, 0xffff, 1, 0)];
@@ -52,6 +53,32 @@ export function ligatureFont({ rules = true } = {}) {
       ...script,
       ...features,
       ...lookups,
+    ];
+  }
+
+  if (variable) {
+    // the axis's own name, without which fontkit reads no axes
+    const axisName = u16(...tag('Weight'));
+    tables.name = [
+      ...u16(0, 1, 18),
+      ...u16(3, 1, 0x409, 256, axisName.length, 0),
+      ...axisName,
+    ];
+    tables.fvar = [
+      ...u16(1, 0, 16, 2, 1, 20, 0, 8),
+      ...tag('wght'),
+      ...u32(100 * 0x10000, 400 * 0x10000, 900 * 0x10000),
+      ...u16(0, 256),
+    ];
+    // no shared tuples, and no glyph with any data
+    const offsets = Array(glyphs + 1).fill(0);
+    const end = 20 + offsets.length * 2;
+    tables.gvar = [
+      ...u16(1, 0, 1, 0),
+      ...u32(end),
+      ...u16(glyphs, 0),
+      ...u32(end),
+      ...u16(...offsets),
     ];
   }
 

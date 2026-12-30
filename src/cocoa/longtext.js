@@ -14,8 +14,11 @@
 // Only where CoreText cannot: a shorter paragraph, a face the app did not
 // load, whose bytes are CoreText's alone, a face with no rules to apply, and
 // text the face lacks a glyph for, which CoreText finds in another face, all
-// stay with CoreText. So do variable faces, whose instance drawn here would
-// be the default one.
+// stay with CoreText. A variable face is laid out here as any other: each
+// span's `variations` are cut from it as an instance, which ntk shapes, rules
+// that turn on the axes among them, and CoreText draws the glyphs at the same
+// axis values (`_faceFont`). No axis is set the span does not name, as none
+// is in a paragraph CoreText keeps.
 
 import { FontManager, StaticFontSource } from 'ntk';
 
@@ -75,21 +78,22 @@ export class LongText {
    * the caller's own object.
    */
   layout(sources, base, options, fileOf) {
-    const fonts = [];
+    const faces = [];
     let rules = false;
     for (const span of sources) {
-      if (span.variations ?? base.variations) return null;
       const font = fileOf(span);
-      if (!font || font.fk.fvar || !covers(font, String(span.text))) {
-        return null;
-      }
+      if (!font || !covers(font, String(span.text))) return null;
       rules ||= hasRules(font);
-      fonts.push(font);
+      faces.push(font);
     }
     if (!rules) return null;
     // an empty source: every span has its face, and nothing is to be asked
     // of the system
     this._fonts ??= new FontManager({ source: new StaticFontSource() });
+    // ntk takes a face it is handed as it is, so the instance is cut here
+    const fonts = faces.map((font, i) =>
+      font.variation(sources[i].variations ?? base.variations),
+    );
     const layout = this._fonts.layout(
       sources.map((span, i) => ({ ...span, font: fonts[i] })),
       { ...base, font: fonts[0] },

@@ -26,7 +26,7 @@ function fakeNative() {
   return {
     layouts,
     matchFont: ({ families, size }) => ({ family: families[0], size }),
-    fontApplyVariations: (handle) => handle,
+    fontApplyVariations: (handle, axes) => ({ ...handle, axes }),
     fontApplyFeatures: (handle) => handle,
     fontFromData: (bytes) => ({
       cg: { bytes },
@@ -94,12 +94,62 @@ describe('which engine lays a paragraph out', () => {
       ['a system face first', LONG, { family: 'Menlo, Ligature' }],
       ['a character the face lacks', `${LONG}z`],
       ['a face with no rules', LONG, {}, ligatureFont({ rules: false })],
-      ['axis values', LONG, { variations: { wght: 700 } }],
     ]) {
       const { native, fonts } = engine(data);
       fonts.layout([{ text }], { ...base, ...over });
       assert.equal(native.layouts.length, 1, why);
     }
+  });
+});
+
+describe('a long paragraph in a variable face', () => {
+  const variable = () => engine(ligatureFont({ variable: true }));
+  const drawnWith = (fonts, layout) => {
+    const [{ run }] = layout.lines[0].runs;
+    return fonts._runHandle(run.font, 10);
+  };
+
+  test('is shaped by its rules, and drawn at the axis values it asks', () => {
+    const { native, fonts } = variable();
+    const layout = fonts.layout([{ text: LONG }], {
+      ...base,
+      variations: { wght: 700 },
+    });
+    assert.equal(native.layouts.length, 0, 'CoreText is not asked');
+    assert.equal(glyphsOf(layout).length, 6000);
+    const handle = drawnWith(fonts, layout);
+    assert.deepEqual(handle.axes, { wght: 700 });
+    assert.equal(handle.cg, fonts._registered.get('ligature')[0].cg);
+  });
+
+  test('has each span at its own values', () => {
+    const { fonts } = variable();
+    const layout = fonts.layout(
+      [
+        { text: LONG, variations: { wght: 200 } },
+        { text: 'c', variations: { wght: 800 } },
+      ],
+      base,
+    );
+    assert.deepEqual(
+      layout.lines[0].runs.map((r) => fonts._runHandle(r.run.font, 10).axes),
+      [{ wght: 200 }, { wght: 800 }],
+    );
+  });
+
+  test('sets no axis its spans do not name, as CoreText sets none', () => {
+    const { fonts } = variable();
+    const layout = fonts.layout([{ text: LONG }], { ...base, weight: 600 });
+    assert.equal(drawnWith(fonts, layout).axes, undefined);
+  });
+
+  test('at the default instance is the loaded face as it is', () => {
+    const { fonts } = variable();
+    const layout = fonts.layout([{ text: LONG }], {
+      ...base,
+      variations: { wght: 400 },
+    });
+    assert.equal(drawnWith(fonts, layout).axes, undefined);
   });
 });
 
