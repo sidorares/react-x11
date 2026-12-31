@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.21.1](https://github.com/sidorares/react-x11/compare/v3.21.0...v3.21.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** the title bar works on macOS, with @windowkit/appkit ^0.43.0 ([#1166](https://github.com/sidorares/react-x11/issues/1166)) ([9b7cd68](https://github.com/sidorares/react-x11/commit/9b7cd687d37be871c6cf9e24f3ad45643cbc9d7b))
+
 ## [3.21.0](https://github.com/sidorares/react-x11/compare/v3.20.1...v3.21.0) (2026-12-31)
 
 
