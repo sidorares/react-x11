@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.21.2](https://github.com/sidorares/react-x11/compare/v3.21.1...v3.21.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* on macOS a part on a layer is shown from an IOSurface, so painting it again copies nothing at the commit ([#1168](https://github.com/sidorares/react-x11/issues/1168)) ([31f1cef](https://github.com/sidorares/react-x11/commit/31f1cefdfddf75b783bc163e294a36e1a451767d))
+
 ## [3.21.1](https://github.com/sidorares/react-x11/compare/v3.21.0...v3.21.1) (2026-12-31)
 
 
