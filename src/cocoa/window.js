@@ -10,8 +10,24 @@ import { BackendContext2D } from '../backend/context2d.js';
 import { CocoaDropTransport, dragSpec } from './dnd.js';
 import { CocoaLayerPresenter } from './presenter.js';
 import { CocoaPromotion } from './promotion.js';
+import { NO_TITLE_BAR, sameTitleBar, titleBarState } from '../titlebar.js';
 
 /** The bridge verb each `_NET_WM_STATE` name maps onto (`setWmState`). */
+const titleBarOption = (height) =>
+  height > 0 ? { overlay: true, height } : { overlay: true };
+
+/**
+ * AppKit's window buttons in a title bar `height` points tall, for the frames
+ * before the bridge has said (a worker's window is made after the call):
+ * 14x16 each and 20 apart, centred, as far in as they are down and a point
+ * more. The bridge's own numbers replace these when they arrive.
+ */
+function expectedTitleBar(height) {
+  const tall = height > 0 ? height : 28;
+  const y = Math.floor((tall - 16) / 2);
+  return { height: tall, buttons: { x: y + 1, y, width: 54, height: 16 } };
+}
+
 const STATE_VERBS = {
   fullscreen: 'setWindowFullScreen',
   maximized: 'setWindowZoomed',
@@ -207,6 +223,22 @@ export class CocoaWindow {
     // floors it has, and fresh ones are measured after the drag
     // (nodes/window/size.js, `_deferContentFloors`)
     this.liveResizing = false;
+    // `titleBar="overlay"`: the content under the title bar, the window
+    // buttons over it. A popup and a borderless window have no bar to draw
+    // in, and a bridge without the verbs keeps the system's.
+    this._titleBarListeners = new Set();
+    this._titleBarState = NO_TITLE_BAR;
+    this._barTold = null;
+    this._overlaysTitleBar =
+      options.kind === 'normal' &&
+      typeof this._native.setWindowTitleBar === 'function';
+    this._titleBar =
+      this._overlaysTitleBar && attributes.titleBar === 'overlay'
+        ? { height: attributes.titleBarHeight }
+        : null;
+    if (this._titleBar) {
+      options.titleBar = titleBarOption(this._titleBar.height);
+    }
     this._h = this._native.createWindow2(options);
     // On a worker the bridge answers a handle at the call and makes the
     // window when its command runs: the number is null until then, and
@@ -282,6 +314,11 @@ export class CocoaWindow {
       this.spritesChanged = () => this._reactX11Node?._scheduleFrame();
     }
     app._registerWindow(this);
+    if (this._titleBar) {
+      // there at once in pump mode, and after `window-created` on a worker
+      this._barTold = this._native.getWindowFrame(this._h)?.titleBar ?? null;
+      this._publishTitleBar();
+    }
   }
 
   // --- events --------------------------------------------------------------
@@ -358,6 +395,7 @@ export class CocoaWindow {
     this.y = Math.round(points.y * s);
     this._screenOrigin = { x: this.x, y: this.y };
     this._refreshFrameInterval();
+    this._publishTitleBar(); // a right-to-left bar's insets go by the width
   }
 
   /**
@@ -470,6 +508,72 @@ export class CocoaWindow {
    *  (`<window excludeFromCapture>`): `NSWindow.sharingType`, through a
    *  bridge with `setWindowSharing`; nothing on an older one, which
    *  `useDesktopCapability('screenCapture').features.excludeWindows` says. */
+  // --- the title bar ---------------------------------------------------------
+
+  /** `<window titleBar titleBarHeight>`, changed on a live window. */
+  setTitleBar(overlay, height) {
+    if (this.destroyed || !this._overlaysTitleBar) return;
+    this._titleBar = overlay ? { height } : null;
+    this._barTold = null;
+    this._native.setWindowTitleBar(
+      this._h,
+      overlay ? titleBarOption(height) : null,
+    );
+    this._publishTitleBar();
+  }
+
+  /** `window-titlebar`: the bar's height and where the buttons are in it. */
+  _titleBarSaid(bar) {
+    if (!this._titleBar || !bar) return;
+    this._barTold = bar;
+    this._publishTitleBar();
+  }
+
+  _publishTitleBar() {
+    const next = this._titleBar
+      ? titleBarState(
+          this._barTold ?? expectedTitleBar(this._titleBar.height),
+          this.width / this.scale,
+        )
+      : NO_TITLE_BAR;
+    if (sameTitleBar(next, this._titleBarState)) return;
+    this._titleBarState = next;
+    for (const fn of [...this._titleBarListeners]) fn();
+  }
+
+  /** What `useTitleBar()` reads, the same object until it changes. */
+  titleBarState() {
+    return this._titleBarState;
+  }
+
+  onTitleBarChange(fn) {
+    this._titleBarListeners.add(fn);
+    return () => this._titleBarListeners.delete(fn);
+  }
+
+  /** The height of a title bar the app draws in, device pixels, or null. */
+  titleBarBand() {
+    return this._titleBar && !this.destroyed
+      ? Math.round(this._titleBarState.height * this.scale)
+      : null;
+  }
+
+  /** Where a press moves the window, device pixels (dragregions.js). */
+  setDragRegions(regions) {
+    if (this.destroyed) return;
+    const s = this.scale;
+    this._native.setWindowDragRegions?.(
+      this._h,
+      regions.map((r) => ({
+        x: r.x / s,
+        y: r.y / s,
+        width: r.width / s,
+        height: r.height / s,
+        drag: r.drag,
+      })),
+    );
+  }
+
   setExcludedFromCapture(on) {
     this._native.setWindowSharing?.(this._h, on ? 'none' : 'readOnly');
   }

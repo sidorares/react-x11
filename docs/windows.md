@@ -365,8 +365,8 @@ Background: [design/windows-embedding.md](../design/windows-embedding.md).
   re-laid out ([Scale and DPI](#scale-and-dpi)).
 - UI Automation text ranges: no caret or word navigation inside a field.
 - TSF: voice typing, handwriting and shape-writing; IME reconversion.
-- `decorations={false}`, `transientFor`, and a drag-region API for drawn
-  titlebars (snapping, Snap Layouts).
+- `decorations={false}`, `transientFor`, and `titleBar="overlay"` with its
+  drag areas (snapping, Snap Layouts).
 - Clipboard formats other than text: images, HTML, file lists.
 - File associations, URL schemes, single instance (`useAppOpen`,
   `useAppActivate`); `useLauncherMenu`.

@@ -425,6 +425,14 @@ export class WindowHints {
     if (next.decorations !== prev.decorations) {
       applyDecorations(wnd, next.decorations !== false);
     }
+    if (
+      next.titleBar !== prev.titleBar ||
+      next.titleBarHeight !== prev.titleBarHeight
+    ) {
+      wnd.setTitleBar?.(next.titleBar === 'overlay', next.titleBarHeight);
+      // a bar that comes back has been told nothing of where it drags
+      this._dragRegionsKey = null;
+    }
     // creation carries it as an attribute; this is a change of mind later
     if (Boolean(next.excludeFromCapture) !== Boolean(prev.excludeFromCapture)) {
       wnd.setExcludedFromCapture?.(Boolean(next.excludeFromCapture));

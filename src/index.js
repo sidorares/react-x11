@@ -160,6 +160,7 @@ export { useSystemAppearance } from './appearancehooks.js';
 export { useScreens } from './screenshooks.js';
 export { useScale } from './scalehooks.js';
 export { useWindowState } from './windowstate.js';
+export { useTitleBar } from './titlebarhooks.js';
 export { keepAwake } from './idle.js';
 export { useIdle, useKeepAwake } from './idlehooks.js';
 export { useKeyboardState } from './keyboardstatehooks.js';

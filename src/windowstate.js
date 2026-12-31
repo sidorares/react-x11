@@ -170,7 +170,7 @@ class WindowStateSession {
  * and reporting the defaults for one is a truer answer than refusing to
  * resolve it.
  */
-function nodeOf(app, target) {
+export function nodeOf(app, target) {
   const value =
     target &&
     typeof target === 'object' &&

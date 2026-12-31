@@ -28,6 +28,7 @@ import { WindowScrollBlit } from '../scrollblit.js';
 import { WindowAnchoring } from './anchoring.js';
 import { pixelFor, WindowCapabilities } from './capabilities.js';
 import { WindowDebugPaint } from './debugpaint.js';
+import { WindowDragRegions } from './dragregions.js';
 import { WindowDropTarget } from './droptarget.js';
 import { WindowFlush } from './flush.js';
 import {
@@ -428,6 +429,7 @@ export class WindowNode extends Scrollable(Node) {
     attributes.eventMask = (attributes.eventMask ?? 0) | WINDOW_EVENT_MASK;
     const wnd = this.app.createWindow(attributes);
     this.window = wnd;
+    this._watchDragRegions();
     // What the window actually took, which is not always what was asked
     // for: Cocoa puts a window on the point grid. The record is what the
     // resize echo is compared against, so it has to be the size the echo
@@ -778,6 +780,7 @@ export class WindowNode extends Scrollable(Node) {
     // `useWindowState()`'s listeners, and the raw VisibilityNotify handler
     // it put on the shared connection, which nothing else would take off
     endWindowState(this);
+    this._unwatchDragRegions();
     // Before the owner's next layout pass, which is this same commit: a
     // popup that has gone still holds a subscription to the window it was
     // anchored to, and answering that notification would configure a dead
@@ -1051,6 +1054,7 @@ installMethods(
   WindowNode,
   WindowCascade,
   WindowQueries,
+  WindowDragRegions,
   WindowAnimation,
   WindowLayoutHost,
   WindowPosition,

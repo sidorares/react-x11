@@ -21,6 +21,7 @@ import {
   flushWindowMaps,
   flushWindowRestacks,
 } from './nodes/window/window.js';
+import { syncDragRegionsAfterCommit } from './nodes/window/dragregions.js';
 import { loadNtk } from './ntkroot.js';
 import { PopupNode } from './nodes/window/popup.js';
 import { BoxNode } from './nodes/box.js';
@@ -277,6 +278,7 @@ const HostConfig = {
     // after the restacking, so a subtree of windows arrives on screen in its
     // final order rather than shuffling once it is up
     flushWindowMaps();
+    syncDragRegionsAfterCommit();
     traceHooks.commitEnd?.();
     // the AT-SPI bridge flushes its queued tree/state diffs per commit
     a11yHooks.commit?.();

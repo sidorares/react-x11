@@ -8,7 +8,8 @@ an error in development that names the fix.
 One namespace per kind of thing, and no name in both:
 
 - **`style`** — everything CSS has a concept for: layout, paint, text,
-  `cursor`, `overflow`, `zIndex`, `pointerEvents`, `visibility`, `container`.
+  `cursor`, `overflow`, `zIndex`, `pointerEvents`, `visibility`, `container`,
+  `windowDrag`.
 - **props** — everything else: `title`, window geometry and size hints,
   `resizable`, `appId`, `windowType`, `grab`, `value`, `src`, `focusable`,
   `tabIndex`, `disabled`, handlers. The 3D elements of

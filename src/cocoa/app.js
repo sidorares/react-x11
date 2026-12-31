@@ -1568,6 +1568,10 @@ export class CocoaApp {
       case 'window-fullscreen':
       case 'window-miniaturize':
         return this._routeWindowState(ev);
+      case 'window-titlebar':
+        return this._routeTitleBar(ev);
+      case 'window-drag-press':
+        return this._routeDragPress(ev);
       case 'window-created':
         // a worker's window, made on the UI thread after the call that
         // answered its handle
@@ -1969,6 +1973,39 @@ export class CocoaApp {
     const drag = this._activeDrag;
     this._activeDrag = null;
     drag?.nativeEnded(ev);
+    this._afterInput();
+  }
+
+  /**
+   * `window-titlebar`: where the window buttons are in a window that draws in
+   * its title bar (`useTitleBar`), which full screen takes away and gives
+   * back.
+   */
+  _routeTitleBar(ev) {
+    const wnd = this._window(ev);
+    if (!wnd || wnd.destroyed) return;
+    wnd._titleBarSaid(ev.titleBar);
+    this._afterInput();
+  }
+
+  /**
+   * `window-drag-press`: a press on a drag area, which AppKit takes to move
+   * the window, so it is no press of the app's. A menu open over the window
+   * still goes, as for any press outside it.
+   */
+  _routeDragPress(ev) {
+    const wnd = this._window(ev);
+    if (!wnd) return;
+    const outside = this._grabTarget(ev, wnd);
+    outside?.wnd._reactX11Node?.events?._dismissOutside({
+      x: outside.x,
+      y: outside.y,
+      rootx: Math.round(ev.gx * this.scale),
+      rooty: Math.round(ev.gy * this.scale),
+      keycode: 1,
+      buttons: modifierMask(ev),
+      time: ev.time,
+    });
     this._afterInput();
   }
 
