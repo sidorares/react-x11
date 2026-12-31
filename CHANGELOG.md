@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.21.0](https://github.com/sidorares/react-x11/compare/v3.20.1...v3.21.0) (2026-12-31)
+
+
+### Features
+
+* a window can draw in its title bar, as a browser does with its tabs ([#1164](https://github.com/sidorares/react-x11/issues/1164)) ([6153d8b](https://github.com/sidorares/react-x11/commit/6153d8b86a652f2007bbeec57ca71be04ac9f1d3))
+
 ## [3.20.1](https://github.com/sidorares/react-x11/compare/v3.20.0...v3.20.1) (2026-12-30)
 
 
