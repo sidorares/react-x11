@@ -2176,6 +2176,20 @@ without it — handing the parent's `paint` the keys lifted inside it —
 whenever that set changes. It is asked about nothing at the window's
 level, since the parent was, and only kept to the parent's raster.
 
+**A part's raster is an IOSurface its layer shows** (`src/cocoa/swapraster.js`),
+where it was a CGImage, which Core Animation copies as it commits, and a
+bitmap drawn into while that image was alive was copied again. A part painted
+again at every frame paid both: `<Html>`'s Zen Garden 219, a 1442×2406
+sidebar with marquees in it, spent 15 ms of each commit in the copy, on the
+UI thread. A shown buffer must not be drawn into while anything reads it, so
+a raster is a chain of up to three, as a window's is: a paint takes one off
+the layer that the render server has let go of (`surfaceIsInUse`) and, on a
+worker, whose flip has applied (`surface-released`). A part painted once has
+one buffer, and no copy of it in Core Animation. With the change the
+marquees went from 35–39 steps a second to 45–49 on a worker, and the process
+from some 165% of a core to 118%. A `<Frame>` pane hides the verb that shows
+a surface by id, so its parts are copied as before.
+
 **One thing it found, and the bridge it needs.** A promoted node is the
 same node drawn two ways in turn, and the two had to agree to the pixel
 or every hover would flash. They did not: a layer's `backgroundColor` went
