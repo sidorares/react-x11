@@ -479,6 +479,11 @@ export class RasterState {
     return this.ctx;
   }
 
+  /** Show it on `layer`, which takes a copy. */
+  show(native, layer) {
+    native.surfaceToLayer(this.surface, layer);
+  }
+
   /** Free the bitmap now (bridge 0.4's `releaseSurface`); older bridges
    * free it from the handle's finalizer, and this is then just the drop. */
   release(native) {

@@ -16,8 +16,10 @@
 //
 // A part's content is a raster the presenter paints by calling the part's
 // own `paint`, at opacity 1 and untransformed, and paints again when its
-// `version` changes; its opacity and its transform are the layer's, and so
-// are its animations, keyframes the bridge hands to Core Animation. Or it is
+// `version` changes, shown by IOSurface where the bridge can, with no copy
+// at the commit (src/cocoa/swapraster.js); its opacity and its transform are
+// the layer's, and so are its animations, keyframes the bridge hands to Core
+// Animation. Or it is
 // a **source**, the part's `contents` — a `<video>`'s frames, or its player —
 // which the presenter does not paint at all: the source shows itself on the
 // layer (src/cocoa/video.js, src/cocoa/player.js), between frames and on its
@@ -60,6 +62,7 @@
 // element's to draw where it does not, or where its parent is not lifted.
 
 import { RASTER_PAD, RasterState } from './presenter.js';
+import { canSwapRasters, SwapRaster } from './swapraster.js';
 import { PlayerLift, PlayerState } from './player.js';
 import { VideoLift, canLiftVideo } from './video.js';
 import { SurfaceLift, canLiftSurface } from './surfacelift.js';
@@ -859,7 +862,9 @@ export class SpriteLayers {
       boxProps: {},
       clip: null, // device pixels, window coordinates
       radius: 0, // the clip's corners, device pixels
-      raster: new RasterState(),
+      raster: canSwapRasters(this.native)
+        ? new SwapRaster(this.app)
+        : new RasterState(),
       painted: UNPAINTED,
       rect: null, // the raster's rect, device pixels, window coordinates
       phase: null, // where in a pixel its reach starts
@@ -898,7 +903,7 @@ export class SpriteLayers {
       lift?.release();
       this.native.removeFromSuperlayer(layer);
     });
-    // the layer keeps its own copy of what it shows
+    // the layer holds what it shows
     state.raster.release(this.native);
     for (const run of state.runs.values()) this._ends().delete(run.caId);
     state.runs.clear();
@@ -1158,7 +1163,7 @@ export class SpriteLayers {
     } finally {
       ctx.restore();
     }
-    this.native.surfaceToLayer(state.raster.surface, state.layer);
+    state.raster.show(this.native, state.layer, this.scale);
     state.painted = sprite.version;
   }
 

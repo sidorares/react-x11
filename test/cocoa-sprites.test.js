@@ -89,6 +89,11 @@ const stage = (style = {}) =>
     },
   });
 const box = (style, ...children) => h('box', { style }, ...children);
+/** How many times a part's raster was handed to its layer. */
+const shows = (m, state) =>
+  ['surfaceToLayer', 'setLayerContentsIOSurface']
+    .flatMap((verb) => m.native.of(verb))
+    .filter((args) => args.includes(state.layer)).length;
 const at = (left, top, width, height, more = {}) => ({
   position: 'absolute',
   left,
@@ -188,7 +193,7 @@ test("an offered part goes on a layer of its own: painted once by the element's 
   // the part's own paint in window coordinates
   assert.deepEqual(state.rect, { x: 38, y: 38, width: 84, height: 44 });
   assert.equal(fillsOn(m, state.raster.surface, A), 1, 'by its paint()');
-  assert.equal(state.layer.contents, state.raster.surface.id, 'uploaded');
+  assert.equal(state.layer.ioSurface, state.raster.surface.id, 'shown');
   // in points, its anchor at the origin — the centre of its box
   const p = state.layer.props;
   assert.deepEqual(p.bounds, [0, 0, 42, 22]);
@@ -223,10 +228,7 @@ test("an offered part goes on a layer of its own: painted once by the element's 
   m.frame();
   assert.equal(m.frames.count, frames);
   assert.equal(m.native.of('addAnimation').length, 2, 'attached once');
-  const uploads = m.native
-    .of('surfaceToLayer')
-    .filter(([, l]) => l === state.layer).length;
-  assert.equal(uploads, 1);
+  assert.equal(shows(m, state), 1);
 });
 
 test("the render server's end goes to the element, and an end it has not caught up with does not start the animation again", async (t) => {
@@ -418,8 +420,7 @@ test('a bridge that takes no matrix3d lifts a part in the plane and leaves one o
 test('a new version paints the part again; the same one, or a move by whole pixels, does not', async (t) => {
   const { m, node } = await shown(t, stage(), [part('a', A, { version: 1 })]);
   const state = stateOf(m, node, 'a');
-  const uploads = () =>
-    m.native.of('surfaceToLayer').filter(([, l]) => l === state.layer).length;
+  const uploads = () => shows(m, state);
   assert.equal(uploads(), 1);
   reoffer(node, node.offer);
   m.frame();
@@ -450,6 +451,59 @@ test('a new version paints the part again; the same one, or a move by whole pixe
     height: 44,
   });
   assert.equal(uploads(), 3);
+});
+
+/** A part 'a' painted again at each `paint`, on its layer: its state, and
+ *  the IOSurface the layer shows after. */
+async function repainted(t) {
+  const { m, node } = await shown(t, stage(), [part('a', A, { version: 1 })]);
+  const state = stateOf(m, node, 'a');
+  let version = 1;
+  const paint = () => {
+    version += 1;
+    reoffer(node, [part('a', A, { version })]);
+    // a window on a worker waits for its own flip to be reported too
+    if (m.wnd._awaiting !== null) {
+      m.app._routeSurfaceReleased({ id: m.wnd._awaiting });
+    }
+    m.frame();
+    return state.layer.ioSurface;
+  };
+  /** The raster's own surfaces made: its size is 84x44. */
+  const made = () =>
+    m.native
+      .of('createSurfaceIOSurface')
+      .filter(([width, height]) => width === 84 && height === 44).length;
+  return { m, state, paint, made };
+}
+
+test('a part painted again is painted in a buffer off its layer that the render server has let go of, three at most', async (t) => {
+  const { m, state, paint, made } = await repainted(t);
+  const held = new Set();
+  m.native.surfaceIsInUse = (handle) => held.has(handle.id);
+  const first = state.layer.ioSurface;
+  assert.equal(made(), 1, 'painted once, one buffer');
+  const second = paint();
+  assert.notEqual(second, first, 'not into the one shown');
+  assert.equal(paint(), first, 'the one it took off, again');
+  held.add(second);
+  const third = paint();
+  assert.ok(third !== first && third !== second, 'another, while one is held');
+  held.add(first);
+  assert.equal(paint(), second, 'all held: the one off its layer longest');
+  assert.equal(made(), 3);
+});
+
+test('on a worker, a buffer the layer showed is not painted again until the bridge says the flip off it applied', async (t) => {
+  const { m, state, paint } = await repainted(t);
+  m.app._threaded = true;
+  const first = state.layer.ioSurface;
+  const second = paint();
+  const third = paint();
+  assert.notEqual(third, first, 'its release not reported yet');
+  assert.notEqual(third, second);
+  m.app._routeSurfaceReleased({ id: first });
+  assert.equal(paint(), first);
 });
 
 test("a later sibling over the part keeps it the element's, until it moves away", async (t) => {
@@ -1102,11 +1156,7 @@ test('a part that is its shadows goes on a layer with nothing painted on it: a c
   // deviations and a pixel round its shape six down, out to whole pixels
   // and padded
   assert.deepEqual(state.rect, { x: 7, y: 13, width: 146, height: 106 });
-  assert.equal(
-    m.native.of('surfaceToLayer').filter(([, l]) => l === state.layer).length,
-    0,
-    'nothing painted on it',
-  );
+  assert.equal(shows(m, state), 0, 'nothing painted on it');
   const { box, mask, casters } = state.shadow;
   assert.equal(box.parent, state.layer);
   assert.equal(box.props.mask, mask);
