@@ -97,3 +97,37 @@ test(
     }
   },
 );
+
+test(
+  "read: the UTF-8 spelling is asked for ahead of plain 'text/plain'",
+  { skip: READ_SKIP },
+  async () => {
+    // GTK4 offers both, and writes `text/plain` as ASCII with everything else
+    // escaped: "ü✓ж" pasted as "\\C3\\BC…"
+    const mock = new MockCompositor({ width: 320, height: 200 });
+    const conn = await WaylandConnection.open({ socket: mock.pair() });
+    try {
+      const seat = await conn.require('wl_seat');
+      const clipboard = await createWaylandClipboard({
+        conn,
+        seat,
+        serial: () => 5,
+      });
+      await conn.roundtrip();
+      for (const utf8 of [
+        'text/plain;charset=utf-8',
+        'text/plain;charset=UTF-8',
+      ]) {
+        mock.selectionOffer(['text/plain', utf8], {
+          'text/plain': '\\C3\\BC\\E2\\9C\\93\\D0\\B6',
+          [utf8]: 'ü✓ж',
+        });
+        await conn.roundtrip();
+        assert.equal(await clipboard.read(), 'ü✓ж', utf8);
+      }
+    } finally {
+      conn.destroy();
+      mock.close();
+    }
+  },
+);

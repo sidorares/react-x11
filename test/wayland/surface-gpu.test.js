@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
+import { PaintCache } from '../../src/paintcache.js';
 import { WaylandContext2D } from '../../src/wayland/context2d.js';
 import { releaseDevice } from '../../src/wayland/device.js';
 import { WaylandSurface } from '../../src/wayland/surface.js';
@@ -113,6 +114,53 @@ test('a held context keeps its own state across draws', { skip }, () => {
   assert.equal(pixel(surface, 4, 16)[3], 0, 'left half untouched');
   assert.deepEqual(pixel(surface, 24, 16), [0, 255, 0, 255], 'right half');
   surface.destroy();
+});
+
+test('bytes is the size of the pixels, as on every backend', { skip }, () => {
+  // what a cache budgets against; an 'a8' surface is RGBA here too
+  for (const format of ['argb32', 'a8']) {
+    const surface = new WaylandSurface(fakeApp(), {
+      width: 32,
+      height: 16,
+      format,
+    });
+    assert.equal(surface.bytes, 32 * 16 * 4, format);
+    surface.destroy();
+  }
+});
+
+test('the paint cache keeps what it draws', { skip }, () => {
+  // It reads `bytes` off each surface it renders, inside the `try` that
+  // falls back to painting live: while that threw, nothing was ever cached
+  // here, and each attempt left its surface behind.
+  const app = fakeApp();
+  app.createSurface = (options) => new WaylandSurface(app, options);
+  const cache = new PaintCache(app);
+  const dest = new WaylandSurface(app, { width: 32, height: 32 });
+  const plan = {
+    key: 'square',
+    x: 8,
+    y: 8,
+    width: 16,
+    height: 16,
+    format: 'argb32',
+    eager: true,
+    draw: (ctx) => {
+      ctx.fillStyle = '#ff0000';
+      ctx.fillRect(0, 0, 16, 16);
+    },
+    live: () => assert.fail('painted live'),
+  };
+  const ctx = dest.getContext('2d');
+  cache.drawing(ctx, plan);
+  cache.drawing(ctx, plan);
+  assert.equal(cache.stats.renders, 1, 'rendered once');
+  assert.equal(cache.stats.hits, 1, 'then reused');
+  assert.equal(cache.bytes, 16 * 16 * 4);
+  assert.deepEqual(pixel(dest, 12, 12), [255, 0, 0, 255], 'where asked');
+  assert.equal(pixel(dest, 4, 4)[3], 0, 'and nowhere else');
+  cache.destroy();
+  dest.destroy();
 });
 
 test('two held contexts interleave without crossing', { skip }, () => {
