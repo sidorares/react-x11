@@ -830,7 +830,16 @@ test('a frame never draws into a buffer the render server may still be reading',
   assert.ok(new Set(bound).size <= 4, 'in a chain of four at most');
 });
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * The surface's clock and its timers', held by the test and moved by its
+ * `tick`. The surface counts a hold from the frame's time plus what has
+ * passed since, so on the wall clock a test a millisecond off a hold or a
+ * timeout fails on a runner that stalls for longer than that.
+ */
+function holdClock(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.method(performance, 'now', () => Date.now());
+}
 
 /**
  * A surface drawn by hand on the frame clock, with no window: `draw(t)` is
@@ -878,15 +887,20 @@ function handDrawnSurface({ threaded = false } = {}) {
   return { app, gl, draw, bound, shown, alive: () => alive };
 }
 
-test('on a worker, a buffer is drawn into again only once its flip has let go of it', async () => {
+test('on a worker, a buffer is drawn into again only once its flip has let go of it', (t) => {
   // There a flip is a command the UI thread applies when it gets to it, and
   // the buffer it replaces is on glass until `surface-released` names it.
-  const P = HZ120;
+  holdClock(t);
   const s = handDrawnSurface({ threaded: true });
-  for (let i = 0; i < 4; i++) assert.ok(s.draw(i * P), `frame ${i} drawn`);
+  // a frame every 9ms: past the 120Hz gate, inside a release's timeout
+  for (let i = 0; i < 4; i++) {
+    if (i > 0) t.mock.timers.tick(9);
+    assert.ok(s.draw(Date.now()), `frame ${i} drawn`);
+  }
   assert.equal(new Set(s.bound).size, 4, 'a buffer of its own for each');
+  t.mock.timers.tick(9);
   assert.equal(
-    s.draw(4 * P),
+    s.draw(Date.now()),
     false,
     'every buffer off glass held, and no room for a fifth: refused',
   );
@@ -898,17 +912,21 @@ test('on a worker, a buffer is drawn into again only once its flip has let go of
   const [oldest] = s.shown;
   s.app._route({ type: 'surface-released', id: oldest });
   assert.equal(
-    s.draw(4 * P),
+    s.draw(Date.now()),
     false,
     'released this moment: the render server has its period and a half yet',
   );
-  await sleep(40);
-  assert.ok(asked > 0, 'and the frame is asked for again once that is over');
-  assert.ok(s.draw(4 * P + 1.5 * P + 1), 'drawn then');
+  // a period and a half is 12.5ms, which the timer rounds up to 13
+  t.mock.timers.tick(12);
+  assert.equal(asked, 0, 'not before that is over');
+  t.mock.timers.tick(1);
+  assert.equal(asked, 1, 'and the frame is asked for again once it is');
+  assert.ok(s.draw(Date.now()), 'drawn then');
   assert.equal(s.bound.at(-1), oldest, 'into the buffer that was let go of');
 });
 
-test('on a worker, a release that never comes stops holding the frames after a moment', () => {
+test('on a worker, a release that never comes stops holding the frames after a moment', (t) => {
+  holdClock(t);
   const P = HZ120;
   const s = handDrawnSurface({ threaded: true });
   for (let i = 0; i < 4; i++) s.draw(i * P);
@@ -918,14 +936,13 @@ test('on a worker, a release that never comes stops holding the frames after a m
   assert.equal(s.bound.at(-1), s.shown[0], 'into the one held longest');
 });
 
-test('a chain grown past two buffers goes back to two once the surface is still', async (t) => {
-  // On a clock the test holds, the surface's and its timers': the trim is a
-  // second without a frame, counted from the last one. Slept through on the
-  // wall clock instead, it passed only where the frames took less time than
-  // the timer was late, since the timer armed at the first of them waited
-  // a whole second more — and failed on a slower runner.
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  t.mock.method(performance, 'now', () => Date.now());
+test('a chain grown past two buffers goes back to two once the surface is still', (t) => {
+  // The trim is a second without a frame, counted from the last one. Slept
+  // through on the wall clock instead, this passed only where the frames
+  // took less time than the timer was late, since the timer armed at the
+  // first of them waited a whole second more — and failed on a slower
+  // runner.
+  holdClock(t);
   const s = handDrawnSurface();
   // a frame every 9ms: past the 120Hz gate, inside the hold
   for (let i = 0; i < 8; i++) {
