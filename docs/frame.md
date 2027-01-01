@@ -231,7 +231,10 @@ The pane's view:
 
 The embedded pane is a [`<foreign>`](embedding.md), and its rules apply. The
 rect comes from `style` and yoga like any child — there is no content-driven
-sizing across the boundary. On X11 the pane's window is a real X child
+sizing across the boundary. The pane is told the rect once its box has been
+laid out, so its first frame is drawn at it; a pane whose box has no size
+yet, under `display: 'none'` for one, starts at 400 by 300 and takes the
+rect's size when there is one. On X11 the pane's window is a real X child
 window, so **host-drawn content cannot overlap it**; a HUD or a
 "reconnecting…" banner belongs in a sibling `<popup>`. Pointer events over
 the pane are the pane's without the host ever seeing them; keys follow
