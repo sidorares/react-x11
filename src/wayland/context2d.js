@@ -1007,12 +1007,18 @@ export class WaylandContext2D {
    * `fill()`, `fill(rule)`, `fill(path)`, `fill(path, rule)`.
    *
    * Rectangles and rounded rectangles built with `rect`/`roundRect` take the
-   * analytic path; anything else is flattened and stencilled.
+   * analytic path; anything else is flattened and stencilled. So is an
+   * even-odd fill of several of them: the analytic path fills a shape at a
+   * time, and a ring's hole is a matter between the two.
    */
   fill(a, b) {
     const external = a instanceof Path2D ? a : null;
     const rule = (external ? b : a) === 'evenodd' ? 'evenodd' : 'nonzero';
-    if (!external && this._rectOnly) {
+    if (
+      !external &&
+      this._rectOnly &&
+      (rule !== 'evenodd' || this._rects.length === 1)
+    ) {
       for (const r of this._rects)
         this._rect(r.x, r.y, r.w, r.h, r.r, this.fillStyle, 0);
       return;

@@ -114,6 +114,33 @@ test('even-odd leaves the hole', { skip }, () => {
   target.destroy();
 });
 
+test('even-odd leaves the hole in a path of rects alone', { skip }, () => {
+  // `rect` and `roundRect` paths fill analytically, a shape at a time, which
+  // has no fill rule in it: a ring drawn as one rect inside another came out
+  // solid, and so did every rounded CSS border drawn that way.
+  const { ctx, target } = makeContext(env);
+  const ring = (add) => {
+    fresh(ctx);
+    ctx.fillStyle = '#00ff00';
+    ctx.beginPath();
+    add();
+    ctx.fill('evenodd');
+    ctx.end();
+    assert.deepEqual(pixel(ctx, 12, 32), [0, 255, 0, 255], 'ring');
+    assert.equal(pixel(ctx, 32, 32)[3], 0, 'hole');
+  };
+  ring(() => {
+    ctx.rect(8, 8, 48, 48);
+    ctx.rect(24, 24, 16, 16);
+  });
+  ring(() => {
+    ctx.roundRect(8, 8, 48, 48, 12);
+    ctx.roundRect(20, 20, 24, 24, 6);
+  });
+  ctx.destroy();
+  target.destroy();
+});
+
 test('a rounded clip is exact, not its bounding box', { skip }, () => {
   const { ctx, target } = makeContext(env);
   fresh(ctx);
