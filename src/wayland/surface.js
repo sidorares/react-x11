@@ -120,11 +120,12 @@ export class WaylandSurface {
     return ok;
   }
 
-  /** What `blurCoverage` and friends would want; not available on the GPU. */
+  /**
+   * bytes of backing storage — what a cache budgets against. Four a pixel for
+   * 'a8' too, which is an RGBA texture here (target.js).
+   */
   get bytes() {
-    throw new Error(
-      'Surface.bytes: pixels live on the GPU; use getContext("2d").getImageData()',
-    );
+    return this.width * this.height * 4;
   }
 
   destroy() {
