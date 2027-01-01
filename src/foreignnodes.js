@@ -136,6 +136,10 @@ export class ForeignNode extends Node {
     // is sent once and only after one
     this._focusSent = false;
     this._backgroundPixel = null;
+    // the subscription to the toplevel moving, and where it was when the
+    // client was last told (`_tellPosition`)
+    this._unwatchPosition = null;
+    this._toldOrigin = null;
   }
 
   get isForeign() {
@@ -173,6 +177,9 @@ export class ForeignNode extends Node {
     this.socket = socket;
     socket.window._reactX11Node = this;
     this._applyBackground();
+    this._unwatchPosition = this.root.onAnchorChange?.(() =>
+      this._tellPosition(),
+    );
     socket.on('embedded', (info) => this._onEmbedded(info));
     socket.on('gone', () => this._onGone());
     socket.on('requestFocus', () => this._onRequestFocus());
@@ -431,6 +438,24 @@ export class ForeignNode extends Node {
     socket.resize(rect).catch(() => {});
   }
 
+  /**
+   * The toplevel moved on the screen. Nothing inside it did — the container
+   * is where it was — and the server tells a client nothing about an ancestor
+   * moving, so the synthetic ConfigureNotify is ours to send (ICCCM 4.1.5).
+   * A client places its own menus against the last one it had: without this a
+   * `<select>` in a `<Frame>` pane dropped its menu where the window had been.
+   */
+  _tellPosition() {
+    const origin = this.root?.window?._screenOrigin;
+    if (!origin || !this.socket) return;
+    const told = this._toldOrigin;
+    // anchor changes come with every layout pass too, and most move nothing
+    if (told && told.x === origin.x && told.y === origin.y) return;
+    this._toldOrigin = { x: origin.x, y: origin.y };
+    // no geometry: the rect stays, and the client hears where it is
+    this.socket.resize().catch(() => {});
+  }
+
   // --- props ---------------------------------------------------------
 
   applyProps(newProps, oldProps) {
@@ -562,6 +587,9 @@ export class ForeignNode extends Node {
     const socket = this.socket;
     if (!socket) return;
     this.socket = null;
+    this._unwatchPosition?.();
+    this._unwatchPosition = null;
+    this._toldOrigin = null;
     this._token = {};
     this.client = null;
     this._focusSent = false;

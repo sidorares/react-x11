@@ -620,6 +620,71 @@ test("the hello carries the size of the pane's box, so its first frame is that s
   }
 });
 
+// The pane's window is inside the host's, so a move of the host's toplevel
+// sends the pane no event of the server's: the embedder has to tell it
+// (ICCCM 4.1.5), or everything the pane anchors opens where the window was.
+test('a popup in a pane follows the host window when it moves', async () => {
+  const { app, other } = await headlessPair();
+  const x11Root = await createRoot({ app });
+  const factory = loopbackFrameFactory({ childApp: other });
+  const root = app.display.screen[0].root;
+  const geometry = (wid) =>
+    new Promise((resolve) =>
+      app.X.GetGeometry(wid, (err, g) => resolve(err ? null : g)),
+    );
+  /** Where the pane's popup is on the screen: the one 80×20 window. */
+  const popup = async () => {
+    for (const wid of (await queryTree(app, root)).children) {
+      const g = await geometry(wid);
+      if (g?.width === 80 && g.height === 20) return { x: g.xPos, y: g.yPos };
+    }
+    return null;
+  };
+
+  try {
+    const instance = await render(
+      h(
+        'window',
+        { width: 320, height: 240 },
+        h(Frame, {
+          src: new URL('./fixtures/anchored-pane.js', import.meta.url),
+          transport: factory,
+          style: { flexGrow: 1 },
+        }),
+      ),
+      x11Root,
+    );
+    const host = instance._reactX11Node.window.id;
+    // the pane's window inside <foreign>'s container inside the host's
+    const embedded = async () => {
+      for (const container of (await queryTree(app, host)).children) {
+        if ((await queryTree(app, container)).children.length > 0) return true;
+      }
+      return false;
+    };
+    await until(app, embedded, 'the pane to be embedded');
+    let before = null;
+    await until(app, async () => (before = await popup()), 'the popup');
+    // what the embed tells the pane is answered before the window is moved:
+    // a move made during it is one the pane hears of from the embed itself
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle(app);
+
+    app.X.ConfigureWindow(host, { x: 130, y: 90 });
+    let after = null;
+    await until(
+      app,
+      async () => {
+        after = await popup();
+        return after?.x === before.x + 130 && after.y === before.y + 90;
+      },
+      `the popup to move with the window from ${JSON.stringify(before)}`,
+    );
+  } finally {
+    await teardown(x11Root, app, other);
+  }
+});
+
 test('a pane in a box that has no size starts all the same', async () => {
   const { app, other } = await headlessPair();
   const x11Root = await createRoot({ app });

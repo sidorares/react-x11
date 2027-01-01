@@ -117,7 +117,9 @@ hazard is only the moment right after a release.
 
 The rect comes from yoga like any other child, and every change moves the
 client and tells it its root-relative position (the synthetic ICCCM
-`ConfigureNotify`).
+`ConfigureNotify`). So does a move of the window around it, which moves the
+client on the screen and changes nothing inside any window: a client places its
+own menus against the last position it was told.
 
 Two consequences of it being a real X window, both shared with
 [`<glarea>`](elements.md#glarea):
