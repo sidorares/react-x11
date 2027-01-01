@@ -21,6 +21,7 @@
 // against either finds what it expects.
 
 import { makePipe, readAll, writeAll, closeFd } from './fdutil.js';
+import { TEXT_TARGETS } from '../transfer.js';
 
 const TEXT_MIMES = [
   'text/plain;charset=utf-8',
@@ -37,11 +38,23 @@ function isText(mime) {
   );
 }
 
-/** The MIME to actually ask an offer for, given an X-style or MIME name. */
+const UTF8_MIME = /^text\/plain;\s*charset=utf-8$/i;
+
+/**
+ * The MIME to actually ask an offer for, given an X-style or MIME name.
+ *
+ * Best first, not first offered: bare `text/plain` says nothing of its
+ * charset, and GTK4 writes it as ASCII with everything else escaped.
+ */
 function pickMime(offered, want) {
   if (offered.includes(want)) return want;
-  if (isText(want)) return offered.find((m) => isText(m)) ?? null;
-  return null;
+  if (!isText(want)) return null;
+  return (
+    offered.find((m) => UTF8_MIME.test(m)) ??
+    TEXT_TARGETS.find((t) => offered.includes(t)) ??
+    offered.find(isText) ??
+    null
+  );
 }
 
 class Selection {
