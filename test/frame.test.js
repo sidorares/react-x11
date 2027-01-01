@@ -24,6 +24,7 @@ import { createClient, StaticFontSource } from 'ntk';
 
 import { captureDrawable, rgbAt } from '../scripts/capture.js';
 import { createRoot } from '../src/index.js';
+import { runFrameChild } from '../src/frame/childmain.js';
 import { Frame } from '../src/frame/index.js';
 import {
   CallbackTable,
@@ -571,6 +572,106 @@ test('Tab goes through an embedded pane and back out: in at an end, out past the
   } finally {
     await teardown(x11Root, app, other);
   }
+});
+
+/** `factory`, keeping what the host sends each pane it starts. */
+function recording(factory, sent) {
+  return (request) => {
+    const transport = factory(request);
+    const send = transport.send;
+    transport.send = (msg) => {
+      sent.push(msg);
+      send(msg);
+    };
+    return transport;
+  };
+}
+
+test("the hello carries the size of the pane's box, so its first frame is that size", async () => {
+  const { app, other } = await headlessPair();
+  const x11Root = await createRoot({ app });
+  const sent = [];
+  const transport = recording(loopbackFrameFactory({ childApp: other }), sent);
+  const started = [];
+  try {
+    await render(
+      h(
+        'window',
+        { width: 320, height: 240 },
+        h('box', { style: { height: 40 } }),
+        h(Frame, {
+          src: PANE,
+          transport,
+          props: { label: 'sized', onReport: () => {} },
+          style: { flexGrow: 1 },
+          onStarted: (info) => started.push(info),
+        }),
+      ),
+      x11Root,
+    );
+    await until(app, () => started.length === 1, 'onStarted');
+    const hello = sent.find((msg) => msg.type === 'hello');
+    assert.deepEqual(
+      { width: hello.rect.width, height: hello.rect.height },
+      { width: 320, height: 200 },
+    );
+  } finally {
+    await teardown(x11Root, app, other);
+  }
+});
+
+test('a pane in a box that has no size starts all the same', async () => {
+  const { app, other } = await headlessPair();
+  const x11Root = await createRoot({ app });
+  const sent = [];
+  const transport = recording(loopbackFrameFactory({ childApp: other }), sent);
+  const started = [];
+  try {
+    await render(
+      h(
+        'window',
+        { width: 320, height: 240 },
+        h(
+          'box',
+          { style: { display: 'none' } },
+          h(Frame, {
+            src: PANE,
+            transport,
+            props: { label: 'hidden', onReport: () => {} },
+            onStarted: (info) => started.push(info),
+          }),
+        ),
+      ),
+      x11Root,
+    );
+    await until(app, () => started.length === 1, 'onStarted');
+    const hello = sent.find((msg) => msg.type === 'hello');
+    assert.deepEqual(
+      { width: hello.rect.width, height: hello.rect.height },
+      { width: 400, height: 300 },
+    );
+  } finally {
+    await teardown(x11Root, app, other);
+  }
+});
+
+test('a pane told to unmount before its hello exits', async () => {
+  const handlers = new Set();
+  const codes = [];
+  runFrameChild(
+    {
+      send: () => {},
+      onMessage: (cb) => {
+        handlers.add(cb);
+        return () => handlers.delete(cb);
+      },
+      onDisconnect: () => () => {},
+    },
+    { exit: (code) => codes.push(code), trapProcessErrors: false },
+  );
+  for (const handler of [...handlers]) handler({ type: 'unmount' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(codes, [0]);
 });
 
 test('a src that does not resolve fails as load, not as a hang', async () => {

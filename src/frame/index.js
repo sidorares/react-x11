@@ -277,6 +277,10 @@ const EMPTY_PROPS = {};
  *  several times over, so a lost answer costs a pause and not the size. */
 export const PANE_SIZED_WAIT_MS = 500;
 
+/** How long the hello waits for a window that runs no layout pass before it
+ *  goes without the box's size: a frame comes long before this. */
+const HELLO_WAIT_MS = 250;
+
 /**
  * A module of this application, mounted in its own process, its window
  * embedded here.
@@ -452,6 +456,15 @@ export function Frame({
 
     let clearEscalation = null;
     let offExit = null;
+    // what the hello waits on: the box's first layout pass, or the backstop
+    let offLayout = null;
+    let helloTimer = null;
+    const stopWaiting = () => {
+      offLayout?.();
+      offLayout = null;
+      clearTimeout(helloTimer);
+      helloTimer = null;
+    };
     const detach = () => {
       offMessage?.();
       offMessage = null;
@@ -461,6 +474,7 @@ export function Frame({
     offExit = t.onExit(({ code = null, signal = null, error } = {}) => {
       clearEscalation?.();
       clearInterval(s.watch);
+      stopWaiting();
       detach();
       const expected = s.closing;
       if (alive && !expected) {
@@ -490,6 +504,7 @@ export function Frame({
       if (s.closing) return;
       s.closing = true;
       clearInterval(s.watch);
+      stopWaiting();
       let sent = false;
       try {
         t.send({ type: 'unmount' });
@@ -509,40 +524,62 @@ export function Frame({
 
     // The hello carries everything the first paint needs — above all the
     // bridged theme, so the pane's first frame is in the app's palette
-    // rather than one frame of default before an update lands.
-    const { props: p, env: e, bridge: b } = current.current;
+    // rather than one frame of default before an update lands, and the size
+    // of the box, so that frame is laid out at it.
+    //
+    // Which is why it waits for a layout pass. This effect runs before the
+    // one that gives a mounting box its size, and sent from here the pane was
+    // born 400 by 300, painted its first frame at that, and was resized: a
+    // page drawn small in the corner of its tab, then again at its size.
+    // The process is started already, and loads while this waits. What
+    // changes in the meantime goes with the hello, which reads the latest.
     const node = containerRef.current;
-    const sc = node?.scale ?? 1;
-    const rect = {
-      width: Math.round((node?.abs?.width || 0) / sc) || 400,
-      height: Math.round((node?.abs?.height || 0) / sc) || 300,
-      // The display scale the host is drawn at. A pane process reads the
-      // screens when it starts, which is not when the host did: a page
-      // forked after the desk went to 1x — a mirror set for a projector —
-      // was laid out at 1x in a frame the host showed at 2x. A pane that
-      // has no window of its own takes this one instead of its own
-      // (`CocoaApp.adoptPaneScale`).
-      ...(node?.root?.scale > 0 && { displayScale: node.root.scale }),
+    const sayHello = () => {
+      stopWaiting();
+      if (!alive || s.closing || s.sent) return;
+      const { props: p, env: e, bridge: b } = current.current;
+      const sc = node?.scale ?? 1;
+      const rect = {
+        width: Math.round((node?.abs?.width || 0) / sc) || 400,
+        height: Math.round((node?.abs?.height || 0) / sc) || 300,
+        // The display scale the host is drawn at. A pane process reads the
+        // screens when it starts, which is not when the host did: a page
+        // forked after the desk went to 1x — a mirror set for a projector —
+        // was laid out at 1x in a frame the host showed at 2x. A pane that
+        // has no window of its own takes this one instead of its own
+        // (`CocoaApp.adoptPaneScale`).
+        ...(node?.root?.scale > 0 && { displayScale: node.root.scale }),
+      };
+      s.sent = { props: p, env: e, bridge: b };
+      trySend({
+        type: 'hello',
+        protocol: PROTOCOL,
+        src: source,
+        display,
+        rect,
+        props: s.table.snapshot(p),
+        env: bridgedEnv(e, b),
+        // whether this side plays the pane's `<video src>`s for it — the
+        // Cocoa host does, for a pane process that cannot (paneplayer.js)
+        ...(paneApp?.playsForPanes && { players: true }),
+        // and whether it captures for it — its cameras, microphones, audio
+        // out and screen, which are the host's to own (panecapture.js)
+        ...(paneApp?.capturesForPanes && { capture: paneApp.capturesForPanes }),
+        // and whether it makes the layers the pane's animations run on, and
+        // what its bridge takes for them (src/cocoa/panelayers.js)
+        ...(paneApp?.layersForPanes && { layers: paneApp.layersForPanes }),
+      });
     };
-    s.sent = { props: p, env: e, bridge: b };
-    trySend({
-      type: 'hello',
-      protocol: PROTOCOL,
-      src: source,
-      display,
-      rect,
-      props: s.table.snapshot(p),
-      env: bridgedEnv(e, b),
-      // whether this side plays the pane's `<video src>`s for it — the
-      // Cocoa host does, for a pane process that cannot (paneplayer.js)
-      ...(paneApp?.playsForPanes && { players: true }),
-      // and whether it captures for it — its cameras, microphones, audio
-      // out and screen, which are the host's to own (panecapture.js)
-      ...(paneApp?.capturesForPanes && { capture: paneApp.capturesForPanes }),
-      // and whether it makes the layers the pane's animations run on, and
-      // what its bridge takes for them (src/cocoa/panelayers.js)
-      ...(paneApp?.layersForPanes && { layers: paneApp.layersForPanes }),
-    });
+    // A box that has its size is a restart into one already laid out. A pass
+    // that gives it none (`display: 'none'` around it) is answered all the
+    // same, and the pane is resized when it is shown.
+    if (node?.abs?.width > 0 && node.abs.height > 0) sayHello();
+    else if (!node?.root?.onAnchorChange) sayHello();
+    else {
+      offLayout = node.root.onAnchorChange(sayHello);
+      helloTimer = setTimeout(sayHello, HELLO_WAIT_MS);
+      helloTimer.unref?.();
+    }
 
     // The watchdog. A pane whose event loop is stuck stays `running`, is
     // sent updates it never reads, and on X11 holds the keys while the

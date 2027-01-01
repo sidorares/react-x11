@@ -182,6 +182,12 @@ export async function runFrameChild(transport, options = {}) {
 
   const hello = await new Promise((resolve) => {
     const off = transport.onMessage((msg) => {
+      // a host that is done with the pane before it had a size to send it
+      if (msg?.type === 'unmount') {
+        off();
+        exit(0);
+        return;
+      }
       if (msg?.type !== 'hello') return;
       off();
       resolve(msg);
