@@ -7,6 +7,7 @@ import {
   registerTopLevel,
   XDND_VERSION,
 } from '../../dnd.js';
+import { askShape } from '../../shape.js';
 import { TYPE_GROUPS } from '../../transfer.js';
 
 /** The window's half of XDND, installed onto `WindowNode.prototype` by window.js. */
@@ -22,8 +23,13 @@ export class WindowDropTarget {
    * The one exception is a `<popup dragPreview>`. It follows the pointer,
    * so for the whole gesture it is the frontmost window under it, and it
    * must never be what the drag is over. Where react-x11 picks the target
-   * itself (src/dnd.js `topLevelAt`) it is skipped by name. Where the OS
-   * picks, registering nothing is not enough: AppKit finds the window
+   * itself (src/dnd.js `topLevelAt`) it is skipped by name. Where the
+   * display system picks, registering nothing is not enough. On X the search
+   * for a target outside the app is `TranslateCoordinates` from the root
+   * (`DragSession._findTarget`), which answers with the preview and finds
+   * nothing XDND-aware in it — no target and no drop, for any move that
+   * lands inside the preview — so it is given an empty input shape, which
+   * the server looks straight through. AppKit finds the window
    * under the pointer first and does not look past one with no dragged
    * types — the drag then has no destination at all — so the cocoa window
    * is made transparent to the pointer instead (src/cocoa/window.js,
@@ -31,9 +37,15 @@ export class WindowDropTarget {
    * session, no registry entry, no property, nothing to refuse with.
    */
   _initDnd() {
-    if (this.props.dragPreview) return;
     const wnd = this.window;
     const X = this.app?.X;
+    if (this.props.dragPreview) {
+      // the backends with drop machinery of their own see to it themselves
+      if (typeof wnd?.attachDropTransport !== 'function') {
+        this._passPointerThrough();
+      }
+      return;
+    }
     // A backend with drop machinery of its own (the cocoa backend's
     // NSDraggingDestination, src/cocoa/dnd.js): the same DropSession, driven
     // through its local entry points by the window's transport instead of
@@ -80,6 +92,16 @@ export class WindowDropTarget {
       };
       if (said) said.then(route);
       else route();
+    });
+  }
+
+  /** An empty input region: the window is drawn and takes no pointer. */
+  _passPointerThrough() {
+    const wnd = this.window;
+    void askShape(this.app).then((shape) => {
+      // gone or replaced while the server was being asked
+      if (!shape || this.destroyed || this.window !== wnd) return;
+      shape.Rectangles(shape.Op.Set, shape.Kind.Input, wnd.id, 0, 0, []);
     });
   }
 

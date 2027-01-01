@@ -57,22 +57,22 @@ appeared" proves nothing. Three checks that do:
 
 ## What runs
 
-| piece              | what an app gets                                                                        |
-| ------------------ | --------------------------------------------------------------------------------------- |
-| windows and popups | xdg toplevels and popups, fractional scale ([below](#windows-what-maps-what-bends))     |
-| 2d context         | rects, rounded rects, paths, exact clips, gradients, patterns, images, text, glyph runs |
-| `<glarea>`         | GLES drawing into a rectangle of the window, its children composited over it            |
-| offscreen surfaces | the paint cache and scroll blits; a held `Surface` context draws at any time            |
-| input              | pointer, keyboard decoded against the compositor's keymap, key repeat                   |
-| touch and tablet   | fingers and pens drive the pointer, with pen fields; raw touches                        |
-| input methods      | the compositor's IME (`zwp_text_input_v3`) into the composition events                  |
-| decorations        | the compositor's frame where it offers one, client-side otherwise                       |
-| layer surfaces     | docks, panels, wallpapers, overlays — wlr-layer-shell                                   |
-| screen capture     | wlr-screencopy / ext-image-copy-capture; the eyedropper                                 |
-| clipboard          | clipboard and primary selection                                                         |
-| drag and drop      | both directions, in-app drops keep `e.items` by reference; no drag icon yet             |
-| screens, keyboard  | `useScreens()` and `useKeyboardState()` ([system.md](system.md#on-wayland))             |
-| tests              | `test/wayland/`: an in-process compositor, no display needed                            |
+| piece              | what an app gets                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| windows and popups | xdg toplevels and popups, fractional scale ([below](#windows-what-maps-what-bends))               |
+| 2d context         | rects, rounded rects, paths, exact clips, gradients, patterns, images, text, glyph runs           |
+| `<glarea>`         | GLES drawing into a rectangle of the window, its children composited over it                      |
+| offscreen surfaces | the paint cache and scroll blits; a held `Surface` context draws at any time                      |
+| input              | pointer, keyboard decoded against the compositor's keymap, key repeat                             |
+| touch and tablet   | fingers and pens drive the pointer, with pen fields; raw touches                                  |
+| input methods      | the compositor's IME (`zwp_text_input_v3`) into the composition events                            |
+| decorations        | the compositor's frame where it offers one, client-side otherwise                                 |
+| layer surfaces     | docks, panels, wallpapers, overlays — wlr-layer-shell                                             |
+| screen capture     | wlr-screencopy / ext-image-copy-capture; the eyedropper                                           |
+| clipboard          | clipboard and primary selection                                                                   |
+| drag and drop      | both directions, in-app drops keep `e.items` by reference; `<popup dragPreview>` is the drag icon |
+| screens, keyboard  | `useScreens()` and `useKeyboardState()` ([system.md](system.md#on-wayland))                       |
+| tests              | `test/wayland/`: an in-process compositor, no display needed                                      |
 
 The keymap is the compositor's own, so AltGr and levels 3 and 4 work
 because the keymap says which modifier they are, not because one is
@@ -333,8 +333,11 @@ WAYLAND_DISPLAY=wayland-1 grim shot.png
   text are antialiased.
 - **`<Frame>` panes.** A `<Frame>` fails at once: its `fallback` renders and
   no pane is started ([frame.md](frame.md)).
-- **The drag icon.** Drag and drop works both ways, but the drag shows no
-  icon: `<popup dragPreview>` is not drawn.
+- **A drag's position outside its window.** The compositor tells a drag's
+  source where the pointer is only over the source's own surfaces, so
+  `onDrag` and `useDragSource().position` follow it over the window the drag
+  began in and hold the last position elsewhere. The `<popup dragPreview>`
+  follows the pointer everywhere ([drag-and-drop.md](drag-and-drop.md)).
 - **Input methods, the rest of it.** A preedit that hides its cursor puts
   the caret at the end, and the only content hints sent are `multiline`
   and `sensitive_data`.

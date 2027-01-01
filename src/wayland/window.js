@@ -143,7 +143,7 @@ export class WaylandWindow extends EventEmitter {
     this.xdgSurface = xdgSurface;
     /** the `xdg_toplevel` or `xdg_popup` */
     this.role = role;
-    /** 'toplevel' | 'popup' */
+    /** 'toplevel' | 'popup' | 'icon' */
     this.kind = kind;
     this.parent = parent;
     this.toplevel = kind === 'toplevel' ? role : null;
@@ -283,6 +283,32 @@ export class WaylandWindow extends EventEmitter {
   }
 
   /**
+   * A surface with no shell role, for a `<popup dragPreview>`: `start_drag`
+   * gives it the `dnd_icon` role and the compositor puts it under the pointer
+   * (dnd.js). There is no configure handshake to wait for, so it is
+   * configured as made.
+   *
+   * @param {object} [opts.surface] the drag's own, rather than a new one
+   */
+  static createIconSync({ conn, compositor, surface = null, width, height }) {
+    const win = new WaylandWindow({
+      conn,
+      surface: surface ?? compositor.$.create_surface(),
+      xdgSurface: null,
+      role: null,
+      kind: 'icon',
+      size: {
+        width: Math.max(1, Math.round(width || 1)),
+        height: Math.max(1, Math.round(height || 1)),
+      },
+    });
+    win._wireCommon();
+    win.configured = true;
+    win._onConfigured();
+    return win;
+  }
+
+  /**
    * A layer surface — a dock, a panel, a wallpaper, an overlay — where the
    * compositor has wlr-layer-shell. The body, and the meaning of the
    * options, live in layershell.js.
@@ -395,17 +421,22 @@ export class WaylandWindow extends EventEmitter {
     this.xdgSurface?.on('configure', (serial) =>
       this._onShellConfigure(serial),
     );
+    // a surface may outlive one wrapper (a drag's icon, handed from one
+    // preview to the next), so each checks it is still the one listening
     this.surface.on('preferred_buffer_scale', (scale) => {
+      if (this.destroyed) return;
       // Only authoritative when fractional scale is not in play.
       if (scale > 0) this._preferredBufferScale = scale;
       if (!this._fractional && scale > 0 && scale !== this.scale)
         this._setScale(scale);
     });
     this.surface.on('enter', (output) => {
+      if (this.destroyed) return;
       this.outputs.add(output);
       this.emit('outputs', this.outputs);
     });
     this.surface.on('leave', (output) => {
+      if (this.destroyed) return;
       if (this.outputs.delete(output)) this.emit('outputs', this.outputs);
     });
     this.surface.on('preferred_buffer_transform', () => {});
@@ -592,6 +623,8 @@ export class WaylandWindow extends EventEmitter {
    * immediately before its commit.
    */
   ackPending() {
+    // a frame was on its way when the window moved on to another surface
+    if (this.destroyed) return;
     if (this._pendingSerial != null) {
       (this.xdgSurface ?? this.layerSurface).$.ack_configure(
         this._pendingSerial,
@@ -834,7 +867,9 @@ export class WaylandWindow extends EventEmitter {
     this.mapped = false;
   }
 
-  destroy() {
+  /** @param {boolean} [opts.keepSurface] leave the `wl_surface` to whoever
+   *  else holds it */
+  destroy({ keepSurface = false } = {}) {
     if (this.destroyed) return;
     this.destroyed = true;
     // Order matters: the decoration before the toplevel it decorates, the
@@ -845,7 +880,7 @@ export class WaylandWindow extends EventEmitter {
       this._viewport?.$.destroy?.();
       this.role?.$.destroy?.();
       this.xdgSurface?.$.destroy?.();
-      this.surface.$.destroy?.();
+      if (!keepSurface) this.surface.$.destroy?.();
     } catch {
       /* the connection may already be gone */
     }

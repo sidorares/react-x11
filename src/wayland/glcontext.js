@@ -423,7 +423,7 @@ export class WaylandGLContext {
     // `swap` attached and damaged but did not commit; and when nothing went
     // out — every buffer busy — the frame request still needs a commit to be
     // delivered. Either way, exactly one commit.
-    if (!this.destroyed) win.surface.$.commit();
+    if (!this.destroyed && !win.destroyed) win.surface.$.commit();
     if (presented) win.mapped = true;
     this.lastFramePresented = presented;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

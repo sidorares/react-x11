@@ -444,10 +444,13 @@ arrive as fds, and Node's sockets abort on them
 - **Drag-and-drop.** Wired (`src/wayland/dnd.js`): the drop side answers
   another application's drag over `wl_data_device` enter/motion/leave/drop,
   and the source side offers a payload and hands the gesture to `start_drag`,
-  with an in-app drop keeping `e.items` by reference. What is left is the drag
-  _icon_: `start_drag` is given a bare (invisible) surface, and rendering the
-  tree's `<popup dragPreview>` into an icon surface the frame loop paints is a
-  follow-up.
+  with an in-app drop keeping `e.items` by reference. The drag _icon_ is the
+  tree's `<popup dragPreview>`: a preview window has no shell role, and the
+  one shown during a drag paints the surface `start_drag` was given, a new one
+  each drag, moved by `wl_surface.offset` to where the tree placed it relative
+  to the pointer. The source is told nothing about the pointer, so `onDrag`'s
+  position comes from the same client's data device and is known only over the
+  window the drag began in.
 - **Input methods, the rest of it.** The preedit's cursor is drawn (a heavier
   underline under the segment being converted) but nothing is done with a
   hidden cursor beyond putting the caret at the end, and the only content
