@@ -25,6 +25,8 @@ import {
   WaylandWindow,
 } from '../../src/wayland/window.js';
 import { WaylandConnection } from '../../src/wayland/connection.js';
+import { WaylandBackendWindow } from '../../src/wayland/backendwindow.js';
+import { WaylandContext2D } from '../../src/wayland/context2d.js';
 import { MockCompositor, waylandClientAvailable } from './mock-compositor.js';
 
 const SKIP = waylandClientAvailable
@@ -116,6 +118,86 @@ function frame(style = DEFAULTS) {
   d.marginsOf = () => Decorations.marginsFor(new Set(), true);
   return d;
 }
+
+/**
+ * The title's glyph runs as the window paints its frame at an output scale,
+ * each with the transform it was drawn under. A real 2d context with no GL
+ * behind it: the transform is its own, and the drawing is dropped. The face
+ * is made up — every glyph advances half its size.
+ */
+function paintedTitle(decor, scale, width, height) {
+  const ctx = new WaylandContext2D(null, {});
+  for (const draw of ['clip', 'clearRect', 'fillShadow', 'fill', 'fillRect'])
+    ctx[draw] = () => {};
+  const drawn = [];
+  ctx.drawTextRuns = (runs) => {
+    for (const run of runs) drawn.push({ run, m: ctx.getTransform() });
+  };
+  const frameText = (text, size) => ({
+    width: (text.length * size) / 2,
+    ascent: size * 0.8,
+    descent: size * 0.2,
+    runs: [
+      {
+        size,
+        glyphs: [...text].map((_, i) => ({
+          id: i + 1,
+          x: (i * size) / 2,
+          y: 0,
+        })),
+      },
+    ],
+  });
+  WaylandBackendWindow.prototype._paintFrame.call(
+    { decor, wl: { scale, width, height }, app: { frameText } },
+    ctx,
+  );
+  return drawn;
+}
+
+test('the title is shaped at the size it is drawn at, at any output scale', () => {
+  const m = SHADOW_MARGINS;
+  const gw = 640;
+  const width = gw + m.left + m.right;
+  const height = 300 + m.top + m.bottom;
+  const close = (actual, expected, what) =>
+    assert.ok(
+      Math.abs(actual - expected) < 1e-9,
+      `${what}: ${actual}, expected ${expected}`,
+    );
+  for (const scale of [1, 1.5, 2]) {
+    const d = frame();
+    d.title = 'qa source';
+    const drawn = paintedTitle(d, scale, width, height);
+    assert.equal(drawn.length, 1);
+    const [{ run, m: t }] = drawn;
+    // the transform moves glyphs and does not grow them, so the size is in
+    // device pixels and nothing is left to scale
+    close(run.size, d.font.size * scale, `size at ${scale}x`);
+    close(t.a, 1, `x scale at ${scale}x`);
+    close(t.d, 1, `y scale at ${scale}x`);
+    const textWidth = (d.title.length * run.size) / 2;
+    close(
+      t.e + textWidth / 2,
+      (m.left + gw / 2) * scale,
+      `centred at ${scale}x`,
+    );
+    const size = d.font.size;
+    close(
+      t.f,
+      (m.top + (d.barHeight - size) / 2 + size * 0.8) * scale,
+      `baseline at ${scale}x`,
+    );
+
+    // a title too long for the bar is cut to fit it, in the same units
+    d.title = 'a title far too long for the bar '.repeat(8);
+    const [long] = paintedTitle(d, scale, width, height);
+    const cut = (long.run.glyphs.length * long.run.size) / 2;
+    const avail = (gw - 2 * d._reach('right')) * scale;
+    assert.ok(cut <= avail, `fits at ${scale}x: ${cut} of ${avail}`);
+    assert.ok(cut > avail - long.run.size, `and no shorter than it must be`);
+  }
+});
 
 test('insets: margin, then the headerbar and its hairline', () => {
   const d = frame();
