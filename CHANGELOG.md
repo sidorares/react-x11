@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.21.5](https://github.com/sidorares/react-x11/compare/v3.21.4...v3.21.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* a Wayland window's title is drawn at its size at an output scale above 1, where it was small letters spread apart ([#1176](https://github.com/sidorares/react-x11/issues/1176)) ([20c6e4e](https://github.com/sidorares/react-x11/commit/20c6e4edbdd7a2085734c1c5fb02e07cbdf6d755))
+* drag previews on Linux: an X11 preview no longer swallows the drop, and Wayland draws one and reports where the pointer is ([#1175](https://github.com/sidorares/react-x11/issues/1175)) ([aa9bc64](https://github.com/sidorares/react-x11/commit/aa9bc64b1aa6f070396146c3311fe08afcf3a975))
+* **wayland:** even-odd rect fills, Surface.bytes, and UTF-8 paste ([#1174](https://github.com/sidorares/react-x11/issues/1174)) ([9ec25cd](https://github.com/sidorares/react-x11/commit/9ec25cd771e925deb1394123b54e888870d8c7a7))
+
 ## [3.21.4](https://github.com/sidorares/react-x11/compare/v3.21.3...v3.21.4) (2027-01-01)
 
 
