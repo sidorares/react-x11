@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.21.4](https://github.com/sidorares/react-x11/compare/v3.21.3...v3.21.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* a menu in a &lt;Frame&gt; pane opens where the pane is after the window moves, where on X11 it opened at the window's old place ([#1172](https://github.com/sidorares/react-x11/issues/1172)) ([7ea1c9b](https://github.com/sidorares/react-x11/commit/7ea1c9ba4f690a8f25ac06cc10708606fe1ae08a))
+
 ## [3.21.3](https://github.com/sidorares/react-x11/compare/v3.21.2...v3.21.3) (2027-01-01)
 
 
