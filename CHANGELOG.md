@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.21.3](https://github.com/sidorares/react-x11/compare/v3.21.2...v3.21.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* a &lt;Frame&gt; pane's first frame is drawn at its box's size, not at 400 by 300 ([#1170](https://github.com/sidorares/react-x11/issues/1170)) ([722a584](https://github.com/sidorares/react-x11/commit/722a584e7e4b2c4261b9de6791c40da88b5e5b0f))
+
 ## [3.21.2](https://github.com/sidorares/react-x11/compare/v3.21.1...v3.21.2) (2026-12-31)
 
 
