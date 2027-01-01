@@ -437,7 +437,21 @@ export class Decorations {
   _paintTitle(ctx, gx, gy, gw, color, measure) {
     if (!this.title || !measure) return;
     const f = this.font;
-    const fit = (text) => measure(text, f.size, f.weight, f.family);
+    // The context's transform moves glyphs and does not grow them (ntk's
+    // rule, which this context keeps), so the title is shaped at the size it
+    // is drawn at, in device pixels, and measured back in logical ones.
+    const scale = ctx.getTransform().a;
+    const fit = (text) => {
+      const l = measure(text, f.size * scale, f.weight, f.family);
+      return (
+        l && {
+          runs: l.runs,
+          width: l.width / scale,
+          ascent: l.ascent / scale,
+          descent: l.descent / scale,
+        }
+      );
+    };
     let label = fit(this.title);
     if (!label) {
       // the font is still opening; ask again rather than show no title
@@ -470,6 +484,7 @@ export class Decorations {
     ctx.rect(gx + side, gy, avail, this.barHeight);
     ctx.clip();
     ctx.translate(x, baseline);
+    ctx.scale(1 / scale, 1 / scale);
     ctx.drawTextRuns(label.runs.map((run) => ({ ...run, color })));
     ctx.restore();
   }
