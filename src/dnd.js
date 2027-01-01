@@ -35,6 +35,7 @@ import {
   resolveType,
   typeMatches,
 } from './transfer.js';
+import { askShape } from './shape.js';
 
 export const XDND_VERSION = 5;
 
@@ -1273,6 +1274,10 @@ export class DragSession {
     // session's live payload by `app._activeDrag`.
     const wnd = this.node.window;
     const nativeSession = typeof wnd?.beginDrag === 'function';
+    // Asked now so the answer is in hand when the preview `onDragStart`
+    // mounts is mapped, and it never sits under the pointer for a round trip
+    // (`_passPointerThrough`, nodes/window/droptarget.js).
+    if (!nativeSession) void askShape(this.app);
     // …and it owns the thread for the *whole* gesture, so anything this
     // dispatch schedules for later has no later: the `<popup dragPreview>`
     // an `onDragStart` setState renders would otherwise be created after
@@ -1303,7 +1308,7 @@ export class DragSession {
       this._nativeSession = true;
       this.app._activeDrag = this;
       try {
-        wnd.beginDrag(this);
+        wnd.beginDrag(this, native);
       } catch (err) {
         this._nativeSession = false;
         this.app._activeDrag = null;

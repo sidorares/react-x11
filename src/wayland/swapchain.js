@@ -114,6 +114,8 @@ export class WaylandSwapchain {
     this.allocHeight = 0;
     /** frames since the size shown last changed */
     this._sameSize = 0;
+    /** what the next attach moves the surface by (`nudge`) */
+    this._nudge = null;
     /** set once the compositor has refused a tiled buffer */
     this.linear = false;
     /** swaps since a buffer was last seen for the first time */
@@ -187,6 +189,18 @@ export class WaylandSwapchain {
     this.width = w;
     this.height = h;
     return this.gbm;
+  }
+
+  /**
+   * Move the surface by this much with the next buffer attached. The way a
+   * drag icon is offset before `wl_surface` 5, which has a request for it and
+   * refuses an offset on `attach`.
+   */
+  nudge(dx, dy) {
+    this._nudge = {
+      x: (this._nudge?.x ?? 0) + dx,
+      y: (this._nudge?.y ?? 0) + dy,
+    };
   }
 
   /** Give the chain buffers of this size, keeping its GBM surface. */
@@ -428,7 +442,8 @@ export class WaylandSwapchain {
     this.inFlight++;
 
     const s = this.surface.$;
-    s.attach(entry.wlBuffer.id, 0, 0);
+    s.attach(entry.wlBuffer.id, this._nudge?.x ?? 0, this._nudge?.y ?? 0);
+    this._nudge = null;
     if (owed === 'all' || !owed) {
       // `damage_buffer` takes buffer coordinates, which is what a GL frame is
       // drawn in — the older `damage` request is in surface coordinates and

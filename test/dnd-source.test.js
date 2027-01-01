@@ -64,6 +64,42 @@ async function renderMock(app, element) {
   return x11Root;
 }
 
+// --- the drag preview -------------------------------------------------------
+
+// The preview sits under the pointer's heel, so the search for a target from
+// the root (`TranslateCoordinates`) answered with it for any move that landed
+// inside: no target, no drop. An empty input shape is what the server looks
+// through. node-x11's in-process server has no SHAPE, so the extension is
+// stood in for and the request is what is read.
+test('a drag preview takes no pointer: its input shape is emptied', async () => {
+  const app = createMockApp();
+  const shaped = [];
+  app.X.require = (name, callback) => {
+    assert.equal(name, 'shape');
+    callback(null, {
+      Op: { Set: 0 },
+      Kind: { Input: 2 },
+      Rectangles: (...args) => shaped.push(args),
+    });
+  };
+  const popup = (props) => h('popup', { width: 80, height: 30, ...props });
+  await renderMock(
+    app,
+    h(
+      'window',
+      { width: 300, height: 200 },
+      popup({ x: 10, y: 10 }),
+      popup({ x: 50, y: 50, dragPreview: true }),
+    ),
+  );
+  await tick();
+
+  const preview = app.windows.find((w) => w.attributes?.dragPreview);
+  assert.ok(preview, 'the preview has a window');
+  // on the preview alone: the other popup is there to be pointed at
+  assert.deepEqual(shaped, [[0, 2, preview.id, 0, 0, []]]);
+});
+
 // --- the in-app transport ---------------------------------------------------
 
 test('below the threshold a draggable is still a click', async () => {

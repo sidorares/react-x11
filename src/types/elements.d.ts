@@ -537,12 +537,12 @@ export interface WindowProps
   xi2?: boolean | 'auto';
   /**
    * Mark this window as a drag preview: the drag router never treats it as
-   * the window under the pointer, it is never a drop destination, and on
-   * the cocoa backend — where the window server picks the window under the
-   * pointer — it is made transparent to the pointer, so a drop reaches the
-   * window beneath it. A `<popup dragPreview>` can therefore follow the
-   * pointer without swallowing its own drag. Read when the window is
-   * created. See `useDragSource`.
+   * the window under the pointer, it is never a drop destination, and it is
+   * made transparent to the pointer, so a drop reaches the window beneath
+   * it. A `<popup dragPreview>` can therefore follow the pointer without
+   * swallowing its own drag. On the Wayland backend it is drawn as the
+   * drag's icon, placed by its offset from the pointer. Read when the window
+   * is created. See `useDragSource`.
    */
   dragPreview?: boolean;
   /**

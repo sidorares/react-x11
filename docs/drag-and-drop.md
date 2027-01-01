@@ -436,7 +436,8 @@ return (
 `position` is `{ x, y, accepted }` in screen coordinates while dragging and
 `null` otherwise. **`dragPreview` on the `<popup>` is required**: it marks
 the window as the preview, not something under the pointer — without it
-the drag would immediately land on its own preview.
+the drag would immediately land on its own preview. It takes no pointer at
+all, so nothing inside it can be pressed or hovered.
 
 `transparent` is optional but usually wanted: the popup is a real window,
 so a card with a `borderRadius` shows the window's ground in its corners
@@ -488,7 +489,17 @@ Platform notes:
 - **Linux / XWayland** — works both directions, including to and from
   native Wayland applications.
 - **The Wayland backend** — works both directions, over `wl_data_device`.
-  As on the cocoa backend, the payload is read at the drop.
+  As on the cocoa backend, the payload is read at the drop. A popup cannot
+  follow a drag there, so the `<popup dragPreview>` is drawn into the
+  drag's icon surface, which the compositor keeps under the pointer:
+  - The preview is placed by its offset from the pointer, worked out from
+    the `x`/`y` you give it and the position `onDrag` last reported. Place it
+    relative to `position`, as above.
+  - `position` follows the pointer over the window the drag began in.
+    Anywhere else — another window of yours, another application — the
+    compositor does not say where the pointer is, and `position` holds its
+    last value while the preview goes on following.
+  - One preview is drawn: the first one shown during the drag.
 - **Windows, the win32 backend** — works both directions, over OLE. Files
   arrive as CF_HDROP and become one `text/uri-list`, text as
   CF_UNICODETEXT, and any other type as a clipboard format registered under

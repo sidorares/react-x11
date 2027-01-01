@@ -102,7 +102,11 @@ For anyone watching the wire, or debugging against another toolkit:
   `<window>` — never advertise, per XDND v3+; drags over them arrive at the
   top-level and are routed down in JavaScript. A `<popup dragPreview>`
   never advertises either: it follows the pointer, and a window that is
-  never under it has nothing to accept.
+  never under it has nothing to accept. It is also given an empty SHAPE input
+  region: the search for a foreign target is `TranslateCoordinates` from the
+  root, which would otherwise answer with the preview for any move that
+  landed inside it. Under XWayland with mutter the drag was also seen to end
+  there, before the button was let go.
 - A window with **no drop targets mounted** answers with a refusal covering
   the whole window, so a well-behaved source stops asking while the pointer
   stays inside it. What an app that never uses drag and drop still pays:

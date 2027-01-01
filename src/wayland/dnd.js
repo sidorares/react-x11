@@ -49,14 +49,32 @@
 // ## The drag icon
 //
 // `start_drag` takes an *icon surface*, not a popup: a Wayland popup cannot
-// follow a drag, so the tree's `<popup dragPreview>` has no place here. The
-// protocol's answer is a role-less `wl_surface` the compositor positions
-// under the pointer. The wire codec cannot encode the null the protocol
-// otherwise allows for "no icon", so a bare (bufferless) surface is created
-// and passed instead — valid, and invisible until a buffer is attached.
-// Rendering the tree's `<popup dragPreview>` into that icon surface (a
-// role-less `wl_surface` the frame loop paints, in place of an xdg_popup) is
-// the remaining step, left as a follow-up.
+// follow a drag. The icon is a role-less `wl_surface` the compositor puts
+// under the pointer, and one is made for every drag. The wire codec cannot
+// encode the null the protocol otherwise allows for "no icon", and a bare
+// (bufferless) surface says the same: valid, and invisible until a buffer is
+// attached.
+//
+// The tree's `<popup dragPreview>` is what paints it. A preview window has no
+// shell role; the one that is shown while a drag is live is lent the drag's
+// icon surface and draws into it with the frame loop every window has
+// (`showAsDragIcon`, backendwindow.js). It is usually mounted *by* the drag
+// — `onDragStart` sets the state that renders it — so the loan happens when
+// it is shown, whichever comes first.
+//
+// Where the preview sits is the one thing that has to be translated. The tree
+// places it as it places any popup, at a position it worked out from the
+// drag's (`position.x + 14`), while an icon is placed by its offset from the
+// pointer alone. The difference between the two is that offset.
+//
+// ## Where the pointer is
+//
+// A `wl_data_source` is told nothing about the pointer. The same client's
+// data device is, though, for as long as the drag is over one of its own
+// surfaces, so over the window the drag began in `onDrag` follows the
+// pointer. Anywhere else — another window, another application — the position
+// stays the last one known; the icon surface follows regardless, being the
+// compositor's to move.
 //
 // ## Types
 //
@@ -198,6 +216,10 @@ export class WaylandDnd {
     this._incoming = null;
     /** our own outgoing drag, or null */
     this._source = null;
+    /** the `<popup dragPreview>` windows that are shown, drag or no drag */
+    this._previews = new Set();
+    /** the id of our surface the pointer is over during a drag, or null */
+    this._hover = null;
     this._wire();
   }
 
@@ -259,20 +281,38 @@ export class WaylandDnd {
     const offerId = offerObj?.id ?? offerObj ?? 0;
     const state = this._offers.get(offerId) ?? null;
     const target = this._targets.get(surfaceId) ?? null;
+    this._hover = surfaceId;
     if (state) state.enterSerial = serial; // accept/refuse quote the enter
     if (!target || !state) {
       // Not one of our drop-capable surfaces (or an offer we never saw the
       // types of): refuse so the compositor shows no-drop, and forget it.
       if (state) this._reject(state);
       this._incoming = null;
+      this._pointerAt(x, y);
       return;
     }
     this._incoming = { target, state };
     this._over(x, y, Date.now());
+    this._pointerAt(x, y);
   }
 
   _onMotion(time, x, y) {
     if (this._incoming) this._over(x, y, time >>> 0 || Date.now());
+    this._pointerAt(x, y);
+  }
+
+  /**
+   * The pointer moved during a drag of ours. Over the window the drag began
+   * in that is news for the source's `onDrag`, in the coordinates its
+   * pointer events have; over any other surface there is no way to say where
+   * it is in them.
+   */
+  _pointerAt(x, y) {
+    const s = this._source;
+    if (!s || this._hover !== s.window.wl.surface.id) return;
+    const i = s.window.insets ?? { top: 0, left: 0 };
+    s.pointer = { x: x - i.left, y: y - i.top };
+    s.session.nativeMoved?.(s.pointer);
   }
 
   _over(x, y, time) {
@@ -306,6 +346,7 @@ export class WaylandDnd {
   }
 
   _onLeave() {
+    this._hover = null;
     const inc = this._incoming;
     this._incoming = null;
     if (!inc) return;
@@ -447,7 +488,7 @@ export class WaylandDnd {
    * truthy once the drag is under way, null when there is no data device to
    * start it on.
    */
-  beginDrag(window, session) {
+  beginDrag(window, session, native) {
     if (!this.manager || !this.app.compositor) return null;
     const source = this.manager.$.create_data_source();
     const offerMap = sourceOffers(session);
@@ -465,24 +506,30 @@ export class WaylandDnd {
     source.on('cancelled', () => this._endSource(session, false));
 
     // The icon is a role-less surface the compositor puts under the pointer.
-    // Bare (no buffer) here — a valid "no visible icon", and the only way to
-    // say it, since the wire codec cannot encode the null the protocol
-    // reserves for it. Rendering the preview into it is a follow-up.
-    let icon = null;
+    // Bare until a preview paints it — a valid "no visible icon", and the
+    // only way to say it, since the wire codec cannot encode the null the
+    // protocol reserves for it.
+    let surface = null;
     try {
-      icon = this.app.compositor.$.create_surface();
+      surface = this.app.compositor.$.create_surface();
     } catch {
-      icon = null;
+      surface = null;
     }
-    if (!icon) return null;
+    if (!surface) return null;
 
     const serial = this.seat.lastPressSerial || this.seat.lastSerial || 0;
+    const scale = window.scale ?? this.app.scale ?? 1;
+    const at = native ?? session.press ?? {};
     this._source = {
       session,
       source,
       offerMap,
-      icon,
+      // `x`/`y`: the offset from the pointer the surface has been given
+      icon: { surface, x: 0, y: 0 },
+      preview: null,
       window,
+      // in the window's content, logical: the motion that started the drag
+      pointer: { x: (at.x ?? 0) / scale, y: (at.y ?? 0) / scale },
       action: session.currentAction,
       performed: false,
       ended: false,
@@ -491,14 +538,58 @@ export class WaylandDnd {
       this.device.$.start_drag(
         source.id,
         window.wl.surface.id,
-        icon.id,
+        surface.id,
         serial,
       );
     } catch (err) {
       this._teardownSource();
       throw err;
     }
+    // a preview that was already up, rather than mounted by this drag
+    const [shown] = this._previews;
+    if (shown) this._lendIcon(shown);
     return true;
+  }
+
+  // ---- the drag preview ---------------------------------------------------
+
+  /** A `<popup dragPreview>` is shown: it draws the live drag's icon, unless
+   * another one already does. */
+  addPreview(preview) {
+    this._previews.add(preview);
+    if (this._source && !this._source.preview) this._lendIcon(preview);
+  }
+
+  /** A preview is hidden: not one to lend the next drag's icon to. */
+  hidePreview(preview) {
+    this._previews.delete(preview);
+  }
+
+  /**
+   * A preview is going away.
+   *
+   * @returns {boolean} whether it was drawing the live drag's icon, whose
+   *   surface stays the drag's: the window leaves it, and the next preview
+   *   shown takes it over.
+   */
+  removePreview(preview) {
+    this._previews.delete(preview);
+    const s = this._source;
+    if (!s || s.preview !== preview) return false;
+    s.preview = null;
+    return true;
+  }
+
+  _lendIcon(preview) {
+    const s = this._source;
+    s.preview = preview;
+    preview.showAsDragIcon(s.icon, s.window.scale);
+  }
+
+  /** Where the pointer was last known to be, which a preview's position is
+   * measured from. */
+  get dragPointer() {
+    return this._source?.pointer ?? null;
   }
 
   _send(session, offerMap, mime, fd) {
@@ -517,14 +608,14 @@ export class WaylandDnd {
    * `onDrag` with the updated accept state. */
   _onTarget(session, mime) {
     session.accepted = Boolean(mime);
-    session.nativeMoved?.(this._sourcePos(session));
+    session.nativeMoved?.(this._sourcePos());
   }
 
   _onAction(session, mask) {
     const name = actionName(mask);
     if (this._source) this._source.action = name;
     session.currentAction = name;
-    session.nativeMoved?.(this._sourcePos(session));
+    session.nativeMoved?.(this._sourcePos());
   }
 
   /**
@@ -537,7 +628,7 @@ export class WaylandDnd {
     const s = this._source;
     if (!s || s.session !== session || s.ended) return;
     s.ended = true;
-    const pos = this._sourcePos(session);
+    const pos = this._sourcePos();
     try {
       session.nativeEnded?.({
         x: pos.x,
@@ -550,27 +641,25 @@ export class WaylandDnd {
     }
   }
 
-  /** A best-effort pointer position for the source's `onDrag`/`onDragEnd`.
-   * A Wayland drag delivers no global motion to the source, so this is the
-   * press point in logical coordinates — the preview that would follow it is
-   * the compositor's icon surface here, not a popup. */
-  _sourcePos(session) {
-    const scale = this._source?.window?.scale ?? this.app.scale ?? 1;
-    const p = session.press ?? {};
-    return {
-      x: (p.rootx ?? p.x ?? 0) / scale,
-      y: (p.rooty ?? p.y ?? 0) / scale,
-    };
+  /** The position for the source's `onDrag`/`onDragEnd`: the last one the
+   * compositor gave (`_pointerAt`), logical, in the window's content. */
+  _sourcePos() {
+    return this._source?.pointer ?? { x: 0, y: 0 };
   }
 
   _teardownSource() {
     const s = this._source;
     if (!s) return;
     this._source = null;
-    try {
-      s.icon?.$.destroy();
-    } catch {
-      /* already gone */
+    if (s.preview) {
+      // its surface from here on, destroyed when the window is
+      s.preview.dragIconDone();
+    } else {
+      try {
+        s.icon.surface.$.destroy();
+      } catch {
+        /* already gone */
+      }
     }
     try {
       s.source.$.destroy();

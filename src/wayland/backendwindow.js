@@ -94,13 +94,21 @@ export class WaylandBackendWindow extends EventEmitter {
     this.X = app.X;
     this.ownerDocument = null;
     this.isPopup = attributes.overrideRedirect === true;
-    // A `<popup dragPreview>` is the picture of a drag. On Wayland it has
-    // nothing to be: a popup cannot follow a drag (start_drag's icon surface
-    // is the mechanism, and rendering the preview into one is a follow-up —
-    // src/wayland/dnd.js), so the preview is inert here — it presents no
-    // frame and holds no buffer, staying invisible rather than a static
-    // xdg_popup frozen where the drag began.
+    // A `<popup dragPreview>` is the picture of a drag, and a popup cannot
+    // follow one. It has no shell role here: while it is shown during a drag
+    // it draws into the drag's icon surface (`showAsDragIcon`, dnd.js), and
+    // otherwise it presents no frame and stays invisible.
     this.isDragPreview = attributes.dragPreview === true;
+    /** the live drag's icon, while this window is the one drawing it */
+    this._dragIcon = null;
+    /** where the tree last put a preview, logical, as the pointer's is */
+    this._iconAt =
+      this.isDragPreview && attributes.x != null
+        ? {
+            x: attributes.x / app.scale,
+            y: (attributes.y ?? 0) / app.scale,
+          }
+        : null;
     // A dock, a wallpaper, a notification: a layer surface where the
     // compositor has layer-shell, an ordinary toplevel where it does not.
     this.layerRole =
@@ -177,7 +185,14 @@ export class WaylandBackendWindow extends EventEmitter {
     const surfaceW = Math.round(contentW + insets.left + insets.right);
     const surfaceH = Math.round(contentH + insets.top + insets.bottom);
 
-    if (this.isPopup) {
+    if (this.isDragPreview) {
+      this.wl = WaylandWindow.createIconSync({
+        conn: app.conn,
+        compositor: app.compositor,
+        width: surfaceW,
+        height: surfaceH,
+      });
+    } else if (this.isPopup) {
       const parent = app.parentFor(attributes);
       const pi = parent?.geometryInsets ?? { left: 0, top: 0 };
       const ps = parent?.scale ?? scale;
@@ -534,9 +549,9 @@ export class WaylandBackendWindow extends EventEmitter {
    *   refresh, not a spin.
    */
   _armFrame() {
-    // A drag preview never presents (see the constructor): no frame loop, so
-    // no buffer is ever committed and the surface stays invisible.
-    if (this.isDragPreview) return;
+    // A drag preview presents only while it draws a drag's icon (see the
+    // constructor); the rest of the time no buffer is committed.
+    if (this.isDragPreview && !this._drawsIcon()) return;
     // A closed connection arms nothing: a frame request on it rejects at
     // once, the rejection re-arms, and that loop never yields.
     if (this._destroyed || this.app.conn?.destroyed) return;
@@ -628,6 +643,11 @@ export class WaylandBackendWindow extends EventEmitter {
    */
   _fireRaf(time) {
     if (this._destroyed) return;
+    // the drag ended, or the preview was hidden, with this frame on its way
+    if (this.isDragPreview && !this._drawsIcon()) {
+      this._frameArmed = false;
+      return;
+    }
     const due = this._raf.splice(0);
     const frameDirty = this._frameDirty;
     if (due.length === 0 && !frameDirty && this._surfaceRaf.length === 0) {
@@ -848,6 +868,10 @@ export class WaylandBackendWindow extends EventEmitter {
    */
   setState(state) {
     if (state && typeof state === 'object') {
+      if (this.isDragPreview) {
+        this._placeDragIcon(state);
+        return this;
+      }
       // A popup's rect is one placement: the tree places a popup through
       // here whenever the window has a `setState`, and a tooltip that
       // measured itself hidden at (0, 0) is moved to its trigger this way.
@@ -871,6 +895,10 @@ export class WaylandBackendWindow extends EventEmitter {
   }
 
   resize(width, height) {
+    if (this.isDragPreview) {
+      this._placeDragIcon({ width, height });
+      return this;
+    }
     const st = this.wl.states;
     const imposed =
       st.has(TOPLEVEL_STATE.MAXIMIZED) ||
@@ -913,6 +941,10 @@ export class WaylandBackendWindow extends EventEmitter {
   }
 
   move(x, y) {
+    if (this.isDragPreview) {
+      this._placeDragIcon({ x, y });
+      return this;
+    }
     if (this.isPopup) {
       this._placePopup({ x, y });
       return this;
@@ -953,6 +985,120 @@ export class WaylandBackendWindow extends EventEmitter {
       this._frameDirty = true;
       this._armFrame();
     }
+  }
+
+  // ---- a drag preview ----------------------------------------------------
+
+  _drawsIcon() {
+    return this._dragIcon !== null && this._wantMapped === true;
+  }
+
+  /**
+   * Draw the live drag's icon (src/wayland/dnd.js). `icon` holds the
+   * surface the compositor was given at `start_drag` and the offset it has
+   * been given so far. The surface is a new one every drag, so the window's
+   * wrapper and the swapchain are pointed at it.
+   */
+  showAsDragIcon(icon, scale) {
+    const app = this.app;
+    const old = this.wl;
+    const wl = WaylandWindow.createIconSync({
+      conn: app.conn,
+      compositor: app.compositor,
+      surface: icon.surface,
+      width: old.width,
+      height: old.height,
+    });
+    wl.scale = scale ?? old.scale;
+    wl.compositor = app.compositor;
+    wl.useScaling({
+      fractionalScaleManager: app.fractionalScale,
+      viewporter: app.viewporter,
+    });
+    app.outputs?.watchWindow(wl);
+    old.destroy();
+    this.wl = wl;
+    this.glctx.window = wl;
+    this.glctx.chain.surface = wl.surface;
+    this._wire();
+    if (app.windows.get(old.surface.id) === this) {
+      app.windows.delete(old.surface.id);
+      app.windows.set(wl.surface.id, this);
+    }
+    this._dragIcon = icon;
+    this._restartFrames();
+    this._resized = wl.scale !== old.scale;
+    if (this._resized) {
+      this.emit('resize', {
+        width: this.width,
+        height: this.height,
+        x: 0,
+        y: 0,
+      });
+    }
+    this._offsetDragIcon();
+    this.repaintFrame();
+  }
+
+  /** A surface showing nothing is sent no frame callback, so the loop starts
+   *  as a new window's does. */
+  _restartFrames() {
+    this._frameArmed = false;
+    this._presentInFlight = false;
+    this._everPresented = false;
+    this._eagerFired = false;
+  }
+
+  /** The drag is over: nothing to draw into until the next one. */
+  dragIconDone() {
+    this._dragIcon = null;
+    this._frameWatch.idle();
+  }
+
+  /** The tree placing a preview, as it places any popup. */
+  _placeDragIcon({ x, y, width, height }) {
+    const ps = this.scale;
+    if (x != null || y != null) {
+      this._iconAt = {
+        x: x != null ? x / ps : (this._iconAt?.x ?? 0),
+        y: y != null ? y / ps : (this._iconAt?.y ?? 0),
+      };
+    }
+    if (width != null || height != null) {
+      const w = width != null ? Math.round(width / ps) : this.wl.width;
+      const h = height != null ? Math.round(height / ps) : this.wl.height;
+      if (w !== this.wl.width || h !== this.wl.height) {
+        this.wl.width = Math.max(1, w);
+        this.wl.height = Math.max(1, h);
+        this._resized = true;
+        this._frameDirty = true;
+      }
+    }
+    this._offsetDragIcon();
+    this._armFrame();
+  }
+
+  /**
+   * An icon is placed by its offset from the pointer, so what the tree asked
+   * for is taken from where the pointer was last known to be — the position
+   * the tree itself was given.
+   */
+  _offsetDragIcon() {
+    const icon = this._dragIcon;
+    const pointer = this.app.dnd?.dragPointer;
+    if (!icon || !pointer || !this._iconAt) return;
+    const x = Math.round(this._iconAt.x - pointer.x);
+    const y = Math.round(this._iconAt.y - pointer.y);
+    const dx = x - icon.x;
+    const dy = y - icon.y;
+    if (dx === 0 && dy === 0) return;
+    icon.x = x;
+    icon.y = y;
+    // double-buffered, and relative to where the surface is: it lands with
+    // the next frame's buffer. Before wl_surface 5 the attach carries it.
+    if (this.wl.surface.version >= 5) this.wl.surface.$.offset(dx, dy);
+    else this.glctx.chain.nudge(dx, dy);
+    this._frameDirty = true;
   }
 
   getWmStates() {
@@ -1022,8 +1168,8 @@ export class WaylandBackendWindow extends EventEmitter {
    * threshold is crossed; returns at once, and the session reports back on
    * the source's own events.
    */
-  beginDrag(session) {
-    return this.app.dnd?.beginDrag(this, session) ?? null;
+  beginDrag(session, native) {
+    return this.app.dnd?.beginDrag(this, session, native) ?? null;
   }
 
   /** The tree's cursor over the content: a name, or `{ picture, scale }`. */
@@ -1088,7 +1234,14 @@ export class WaylandBackendWindow extends EventEmitter {
   }
 
   map() {
+    const wasHidden = this._wantMapped === false;
     this._wantMapped = true;
+    if (this.isDragPreview) {
+      if (wasHidden && this._dragIcon) this._restartFrames();
+      this.app.dnd?.addPreview(this);
+      this.repaintFrame();
+      return this;
+    }
     // A popup's initial commit waits for its map. The grab the tree takes
     // straight after mapping (`PopupNode._mapNow`) must reach the compositor
     // before that commit, and a popup the tree never maps — born `hidden`,
@@ -1102,6 +1255,12 @@ export class WaylandBackendWindow extends EventEmitter {
   }
 
   unmap() {
+    // A hidden preview keeps the icon it was drawing, with nothing on it,
+    // and is not one a later drag should pick.
+    if (this.isDragPreview) {
+      this._wantMapped = false;
+      this.app.dnd?.hidePreview(this);
+    }
     this.wl.unmap();
     return this;
   }
@@ -1203,12 +1362,15 @@ export class WaylandBackendWindow extends EventEmitter {
     this._raf.length = 0;
     this._frameWatch.stop();
     this.app.dnd?.detach(this);
+    // a preview unmounted mid-drag leaves the drag its icon surface, empty
+    const keepSurface = this.app.dnd?.removePreview?.(this) === true;
     this.app.makeCurrent();
     for (const ctx of this._contexts.values()) ctx.destroy?.();
     this._contexts.clear();
     this.glctx.destroy();
     this.app._forgetWindow(this);
-    this.wl.destroy();
+    if (keepSurface) this.wl.unmap();
+    this.wl.destroy({ keepSurface });
     this.emit('_destroyed');
   }
 }

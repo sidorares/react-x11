@@ -94,6 +94,7 @@
 import { cssColorStraight } from 'ntk/color';
 
 import { FULL_DAMAGE, addDamageRect } from './nodes/damage.js';
+import { askShape } from './shape.js';
 import { radiusOf } from './styles.js';
 import { isInvisible } from './visibility.js';
 import {
@@ -721,31 +722,6 @@ function groundRgb(props) {
     : (cssColorStraight(value) ?? [0, 0, 0, 1]);
   const clamp = (c) => Math.max(0, Math.min(1, c));
   return [clamp(r), clamp(g), clamp(b)];
-}
-
-/**
- * The SHAPE extension of an app's connection, asked once: resolves to it,
- * or to null where the server has none — node-x11's in-process server, for
- * one. Asked by the first overlay that makes X11 panes rather than at
- * startup, so an app with no `<glarea>` children never asks.
- */
-const shapeQueries = new WeakMap();
-function askShape(app) {
-  let pending = shapeQueries.get(app);
-  if (!pending) {
-    pending = new Promise((resolve) => {
-      try {
-        app.X.require('shape', (err, ext) =>
-          resolve(err ? null : (ext ?? null)),
-        );
-      } catch {
-        // a connection that cannot ask has none to give
-        resolve(null);
-      }
-    });
-    shapeQueries.set(app, pending);
-  }
-  return pending;
 }
 
 /**
