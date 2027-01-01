@@ -346,6 +346,54 @@ test('a layout change moves the client and tells it where it is', async () => {
   }
 });
 
+// A move of the toplevel moves the client on the screen and nothing inside any
+// window: no layout changes, and the server sends the client no event at all.
+// An embedded client that anchors its own menus against where it was last told
+// it is opened them where the window used to be.
+test('moving the toplevel tells the client its new position on screen', async () => {
+  const { app, other } = await headlessPair();
+  const x11Root = await createRoot({ app });
+  try {
+    const client = foreignWindow(other);
+    const configures = [];
+    client.on('resize', (ev) => configures.push(ev));
+    await client.selectInput(1 << 17); // StructureNotify
+    await settle(other);
+
+    const embedded = [];
+    const instance = await render(
+      h(
+        'window',
+        { width: 320, height: 240 },
+        h(
+          'box',
+          { style: { padding: 20, flexGrow: 1 } },
+          h('foreign', {
+            windowId: client.id,
+            style: { flexGrow: 1 },
+            onEmbedded: (info) => embedded.push(info),
+          }),
+        ),
+      ),
+      x11Root,
+    );
+    const node = foreignNode(instance);
+    await until(app, () => embedded.length > 0, 'the client to be embedded');
+    const saw = (x, y) => () => configures.some((c) => c.x === x && c.y === y);
+    const origin = node.root.window._screenOrigin ?? { x: 0, y: 0 };
+    await until(other, saw(origin.x + 20, origin.y + 20), 'the first position');
+
+    app.X.ConfigureWindow(node.root.window.id, { x: 130, y: 90 });
+    await until(
+      other,
+      saw(150, 110),
+      `a ConfigureNotify at 150,110; saw ${JSON.stringify(configures.map((c) => [c.x, c.y]))}`,
+    );
+  } finally {
+    await teardown(x11Root, app, other);
+  }
+});
+
 test('changing windowId releases the old client before embedding the new one', async () => {
   const { app, other, xErrors } = await headlessPair();
   const x11Root = await createRoot({ app });
