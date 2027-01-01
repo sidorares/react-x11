@@ -49,7 +49,7 @@ const VERSION = '${v}';
 ${declaration} {
   const [id] = React.useState(() => Math.random().toString(36).slice(2, 10));
   React.useEffect(() => {
-    console.log(\`RENDER \${id} \${VERSION} \${globalThis.devTree()}\`);
+    globalThis.devReport(\`RENDER \${id} \${VERSION} \${globalThis.devTree()}\`);
   });
   return ${body};
 }

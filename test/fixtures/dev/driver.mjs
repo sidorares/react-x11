@@ -23,6 +23,21 @@ globalThis.devTree = () =>
   ((app ?? globalThis.devApp)?._rootChildren ?? []).map(describe).join(' ') ||
   '(empty)';
 
+// A fixture's effect reports through this, so one mount is one line. `dev`
+// runs the app under StrictMode, which sets a mount's effect up, cleans it up
+// and sets it up again at once: logged directly that is two lines, arriving
+// together or apart as the pipe has it. So the same line again in the same
+// synchronous stretch is dropped. The first is printed there and then, where
+// it was among the command's own lines, and a second mount has another
+// useState id, so it is still a line of its own.
+const reports = new Set();
+globalThis.devReport = (line) => {
+  if (reports.has(line)) return;
+  if (reports.size === 0) queueMicrotask(() => reports.clear());
+  reports.add(line);
+  console.log(line);
+};
+
 await runDev(process.argv[2], {
   args: process.argv.slice(3),
   // the bin's --devtools, which the session sets through the environment
