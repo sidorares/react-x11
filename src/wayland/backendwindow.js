@@ -39,6 +39,8 @@ import { WaylandGLContext } from './glcontext.js';
 import { FrameWatch } from './framewatch.js';
 import { WaylandContext2D } from './context2d.js';
 import { Decorations } from './decorations.js';
+import { GLTarget } from './target.js';
+import { NO_TITLE_BAR, sameTitleBar } from '../titlebar.js';
 import { appearanceSnapshot } from '../appearance.js';
 import { decorationPolicy } from './ssd.js';
 import { layerRoleFor } from './layershell.js';
@@ -152,6 +154,7 @@ export class WaylandBackendWindow extends EventEmitter {
     // measured, in device pixels of content; the surface adds the frame.
     // Popups and layer surfaces have none; a toplevel's is switched off once
     // a compositor agrees to draw it (`_setDecorationMode`).
+    this._wantsFrame = attributes.decorations;
     this._decorPolicy = decorationPolicy(
       app.options.decorations,
       attributes.decorations,
@@ -160,6 +163,20 @@ export class WaylandBackendWindow extends EventEmitter {
       this.isPopup || this.isLayer
         ? null
         : new Decorations({ enabled: this._decorPolicy.draw });
+    // `titleBar="overlay"`: the content up into the frame, under its buttons.
+    // It takes a frame of this backend's own, so one is asked for rather
+    // than the compositor's.
+    this._titleBarListeners = new Set();
+    this._titleBarState = NO_TITLE_BAR;
+    this._dragRegions = null;
+    /** what lies under the buttons, and where it was taken from */
+    this._underButtons = null;
+    if (this.decor && attributes.titleBar === 'overlay') {
+      this.decor.overlay = { height: attributes.titleBarHeight };
+      if (this._decorPolicy.draw) {
+        this._decorPolicy = { ...this._decorPolicy, prefer: 'client' };
+      }
+    }
     if (this.decor) {
       const decor = this.decor;
       decor.title = attributes.title ?? 'react-x11';
@@ -269,6 +286,7 @@ export class WaylandBackendWindow extends EventEmitter {
       policy: app.options.glPolicy ?? {},
     });
     this._wire();
+    this._publishTitleBar();
   }
 
   _wire() {
@@ -287,6 +305,7 @@ export class WaylandBackendWindow extends EventEmitter {
       if (this.decor) {
         const before = this.decor.insets().top;
         this.decor.setState(states);
+        this._publishTitleBar();
         this._frameDirty = true;
         if (this.decor.insets().top !== before) {
           this._resized = true;
@@ -354,7 +373,98 @@ export class WaylandBackendWindow extends EventEmitter {
     }
     this._resized = true;
     this._frameDirty = true;
+    this._publishTitleBar();
     this.emit('resize', { width: this.width, height: this.height, x: 0, y: 0 });
+  }
+
+  // ---- the title bar ----------------------------------------------------
+
+  /** Whether the tree is drawing in the bar: a frame of ours, and asked. */
+  get _overlaid() {
+    return Boolean(this.decor?.enabled && this.decor.overlay);
+  }
+
+  /** `<window titleBar titleBarHeight>`, changed on a live window. */
+  setTitleBar(overlay, height) {
+    const decor = this.decor;
+    if (!decor || this._destroyed) return;
+    const before = this.insets.top;
+    decor.overlay = overlay ? { height } : null;
+    const policy = decorationPolicy(
+      this.app.options.decorations,
+      this._wantsFrame,
+    );
+    this._decorPolicy =
+      overlay && policy.draw ? { ...policy, prefer: 'client' } : policy;
+    this.wl.decoration?.prefer(this._decorPolicy.prefer);
+    this._insetsMoved(before);
+  }
+
+  /** What `useTitleBar()` reads, the same object until it changes. */
+  titleBarState() {
+    return this._titleBarState;
+  }
+
+  onTitleBarChange(fn) {
+    this._titleBarListeners.add(fn);
+    return () => this._titleBarListeners.delete(fn);
+  }
+
+  /** The bar's height in device pixels, or null with no overlay. */
+  titleBarBand() {
+    return this._overlaid && !this._destroyed
+      ? Math.round(this.decor.barHeight * this.wl.scale)
+      : null;
+  }
+
+  /** Where a press moves the window (nodes/window/dragregions.js). */
+  setDragRegions(regions) {
+    this._dragRegions = regions;
+  }
+
+  /** Whether a press at this content point, device pixels, moves the window. */
+  dragsAt(x, y) {
+    if (!this._overlaid || this.decor.fullscreen) return false;
+    const regions = this._dragRegions;
+    if (!regions) return false;
+    for (let i = regions.length - 1; i >= 0; i--) {
+      const r = regions[i];
+      if (x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height) {
+        return r.drag;
+      }
+    }
+    return false;
+  }
+
+  _publishTitleBar() {
+    const next = this._overlaid ? this.decor.titleBarState() : NO_TITLE_BAR;
+    if (sameTitleBar(next, this._titleBarState)) return;
+    this._titleBarState = next;
+    for (const fn of [...this._titleBarListeners]) fn();
+  }
+
+  /**
+   * The frame's top inset moved: the content keeps its size where the
+   * compositor lets it and the surface grows or shrinks round it, and the
+   * tree hears a resize where it does not.
+   */
+  _insetsMoved(before) {
+    const delta = this.insets.top - before;
+    this._frameDirty = true;
+    if (delta) {
+      if (!this.wl.sizeImposed) this.wl.height += delta;
+      this._resized = true;
+    }
+    this._publishTitleBar();
+    if (delta) {
+      this.emit('resize', {
+        width: this.width,
+        height: this.height,
+        x: 0,
+        y: 0,
+      });
+    }
+    this._armFrame();
   }
 
   // ---- geometry ---------------------------------------------------------
@@ -625,9 +735,11 @@ export class WaylandBackendWindow extends EventEmitter {
     ctx.translate(o.x, o.y);
     ctx.beginPath();
     // A floating window's bottom corners are rounded like its top ones, and
-    // the content is what fills them.
+    // the content is what fills them — the top ones too under an overlay,
+    // where there is no headerbar above it.
     const r = this.decor?.enabled ? this.decor.radius * this.wl.scale : 0;
-    if (r > 0) ctx.roundRect(0, 0, this.width, this.height, [0, 0, r, r]);
+    const top = this._overlaid ? r : 0;
+    if (r > 0) ctx.roundRect(0, 0, this.width, this.height, [top, top, r, r]);
     else ctx.rect(0, 0, this.width, this.height);
     ctx.clip();
   }
@@ -668,6 +780,8 @@ export class WaylandBackendWindow extends EventEmitter {
     const resized = size.resized || this._resized;
     this._resized = false;
     this._frameSize = { width: size.width, height: size.height, time };
+    // the tree paints, and scrolls, pixels with no button drawn on them
+    this._uncoverButtons(resized);
     const ctx = this._contexts.get('2d');
     if (ctx) {
       ctx.begin(size.width, size.height, time);
@@ -692,14 +806,17 @@ export class WaylandBackendWindow extends EventEmitter {
     if (this._surfaces.size || this._surfaceRaf.length || this._panes.size) {
       this._runSurfaces(painted, time, resized || frameDirty);
     }
+    let treeDrew = false;
     if (painted) {
       painted.restore();
+      treeDrew = painted.drew;
+      this._coverButtons(painted);
       painted.end();
     }
     this._frameSize = null;
 
     const drew =
-      painted?.drew || frameDirty || resized || this._surfaceDamage.length > 0;
+      treeDrew || frameDirty || resized || this._surfaceDamage.length > 0;
     if (!drew) return this._frameIdle();
     this._frameDirty = false;
     void this._present(resized || frameDirty ? 'all' : this._damageFor());
@@ -755,6 +872,72 @@ export class WaylandBackendWindow extends EventEmitter {
         this.emit('error', err);
       }
     }
+  }
+
+  /** Put back what the buttons were painted over. */
+  _uncoverButtons(resized) {
+    const under = this._underButtons;
+    if (!under?.rects.length) return;
+    // a resized backing holds nothing of the last frame
+    if (!resized) {
+      for (const r of under.rects) {
+        under.target.copyRect(
+          this.glctx.backing,
+          { x: r.at, y: 0, width: r.width, height: r.height },
+          r.x,
+          r.y,
+        );
+      }
+      this.glctx.bindBacking();
+    }
+    under.rects = [];
+  }
+
+  /** Keep what the overlay's buttons are about to cover, and paint them. */
+  _coverButtons(ctx) {
+    const decor = this.decor;
+    const backing = this.glctx.backing;
+    if (!this._overlaid || decor.fullscreen || !backing) return;
+    const s = this.wl.scale;
+    const m = decor.margins();
+    const rects = [];
+    let at = 0;
+    let tall = 0;
+    for (const b of decor.buttonRects(this.wl.width - m.left - m.right)) {
+      const x = Math.max(0, Math.floor((m.left + b.x) * s));
+      const y = Math.max(0, Math.floor((m.top + b.y) * s));
+      const width =
+        Math.min(backing.width, Math.ceil((m.left + b.x + b.width) * s)) - x;
+      const height =
+        Math.min(backing.height, Math.ceil((m.top + b.y + b.height) * s)) - y;
+      if (width <= 0 || height <= 0) continue;
+      rects.push({ x, y, width, height, at });
+      at += width;
+      tall = Math.max(tall, height);
+    }
+    if (!rects.length) return;
+    ctx.flush();
+    let under = this._underButtons;
+    if (!under) {
+      under = this._underButtons = {
+        target: new GLTarget(this.glctx.gl, {
+          width: at,
+          height: tall,
+          stencil: false,
+        }),
+        rects: [],
+      };
+    } else {
+      under.target.resize(at, tall);
+    }
+    for (const r of rects) backing.copyRect(under.target, r, r.at, 0);
+    under.rects = rects;
+    this.glctx.bindBacking();
+    ctx.save();
+    ctx.scale(s, s);
+    decor.paintButtons(ctx, this.wl.width);
+    ctx.restore();
+    ctx.flush();
   }
 
   _paintFrame(ctx) {
@@ -1320,19 +1503,7 @@ export class WaylandBackendWindow extends EventEmitter {
     if (!this.decor) return;
     const before = this.insets.top;
     this.decor.setStyle(this.app.frameStyle?.value, appearanceSnapshot());
-    const delta = this.insets.top - before;
-    this._frameDirty = true;
-    if (delta) {
-      if (!this.wl.sizeImposed) this.wl.height += delta;
-      this._resized = true;
-      this.emit('resize', {
-        width: this.width,
-        height: this.height,
-        x: 0,
-        y: 0,
-      });
-    }
-    this._armFrame();
+    this._insetsMoved(before);
   }
 
   /** The compositor (or the frame's close button) asked; the tree decides. */
@@ -1367,6 +1538,7 @@ export class WaylandBackendWindow extends EventEmitter {
     this.app.makeCurrent();
     for (const ctx of this._contexts.values()) ctx.destroy?.();
     this._contexts.clear();
+    this._underButtons?.target.destroy();
     this.glctx.destroy();
     this.app._forgetWindow(this);
     if (keepSurface) this.wl.unmap();

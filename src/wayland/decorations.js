@@ -27,6 +27,12 @@
 // content coordinates — input, drag and drop, the text-input caret — needs
 // no idea there is a shadow at all.
 //
+// `<window titleBar="overlay">` takes the headerbar out of the insets: the
+// content reaches the top of the window, and only the buttons are the
+// frame's, painted over it after the tree (backendwindow.js keeps what is
+// under them). Where a press moves such a window is the tree's to say
+// (nodes/window/dragregions.js).
+//
 // Interaction is requests: a titlebar press starts `xdg_toplevel.move`, a
 // press in the band starts `resize` with the edges it is nearest, and the
 // buttons do what they say. input.js routes; this answers where things are.
@@ -152,6 +158,8 @@ export class Decorations {
    */
   constructor({ enabled = true } = {}) {
     this.enabled = enabled;
+    /** `titleBar="overlay"`: `{ height }`, logical, or null */
+    this.overlay = null;
     this.title = '';
     this.active = false;
     this.maximized = false;
@@ -197,7 +205,13 @@ export class Decorations {
     // A line of the title's font, plus the headerbar's padding; never less
     // than libadwaita's 47px. From the font size, not from shaped metrics,
     // so the height is known before the font has been opened.
-    this.barHeight = Math.max(47, Math.ceil(this.font.size * 1.17 + 12));
+    this.titleHeight = Math.max(47, Math.ceil(this.font.size * 1.17 + 12));
+  }
+
+  /** The headerbar's height: the app's under an overlay, if it names one. */
+  get barHeight() {
+    const asked = this.overlay?.height;
+    return asked > 0 ? asked : this.titleHeight;
   }
 
   setState(states) {
@@ -220,11 +234,44 @@ export class Decorations {
     if (!this.enabled || this.fullscreen) return { ...NO_MARGINS };
     const m = this.margins();
     return {
-      top: m.top + this.barHeight + SEPARATOR,
+      // under an overlay the bar is the content's
+      top: m.top + (this.overlay ? 0 : this.barHeight + SEPARATOR),
       left: m.left,
       right: m.right,
       bottom: m.bottom,
     };
+  }
+
+  /**
+   * What `useTitleBar()` is told under an overlay: the bar's height, and the
+   * width to keep clear of on each side for the window buttons.
+   */
+  titleBarState() {
+    const clear = (side) => {
+      const n = this.fullscreen ? 0 : this.layout[side].length;
+      // the outermost button's margin, the same again inside the innermost
+      return n ? 2 * BUTTON_INSET + (n - 1) * BUTTON_STEP : 0;
+    };
+    return Object.freeze({
+      overlay: true,
+      height: this.barHeight,
+      insetLeft: clear('left'),
+      insetRight: clear('right'),
+    });
+  }
+
+  /**
+   * The rectangle each button is painted in, window-geometry coordinates: a
+   * pixel more than the circle, for its antialiasing.
+   */
+  buttonRects(geomWidth) {
+    return this._buttons(geomWidth).map((b) => ({
+      id: b.id,
+      x: b.cx - BUTTON / 2 - 1,
+      y: b.cy - BUTTON / 2 - 1,
+      width: BUTTON + 3,
+      height: BUTTON + 3,
+    }));
   }
 
   /** How much bigger than the content the surface is. */
@@ -307,7 +354,8 @@ export class Decorations {
         )
           return { kind: 'button', id: b.id };
       }
-      return { kind: 'titlebar' };
+      // under an overlay the bar is the tree's, and so are its presses
+      return { kind: this.overlay ? 'content' : 'titlebar' };
     }
     return { kind: 'content' };
   }
@@ -383,6 +431,7 @@ export class Decorations {
       }
       ctx.restore();
     }
+    if (this.overlay) return;
 
     // the headerbar: rounded at the top, square where it meets the content
     const bh = this.barHeight;
@@ -402,13 +451,35 @@ export class Decorations {
     ctx.fillStyle = c.separator;
     ctx.fillRect(gx, gy + bh, gw, SEPARATOR);
 
+    this._paintButtons(ctx, gx, gy, gw, c.button, c.fg);
+
+    this._paintTitle(ctx, gx, gy, gw, c.fg, measure);
+  }
+
+  /**
+   * The buttons alone, over the content, under an overlay. Their discs are
+   * translucent, as libadwaita's are, since what they lie on is the app's.
+   */
+  paintButtons(ctx, width) {
+    if (!this.enabled || this.fullscreen) return;
+    const m = this.margins();
+    const { fg } = this._colors();
+    const [r, g, b] = hexRgb(fg);
+    const disc = (id) => {
+      const a = this.pressed === id ? 0.3 : this.hover === id ? 0.15 : 0.1;
+      return `rgba(${r}, ${g}, ${b}, ${a})`;
+    };
+    this._paintButtons(ctx, m.left, m.top, width - m.left - m.right, disc, fg);
+  }
+
+  _paintButtons(ctx, gx, gy, gw, disc, fg) {
     for (const b of this._buttons(gw)) {
       // centred on the pixel, not on the grid line between two: a 24px
       // circle at a whole-pixel centre sits half a pixel up and left of
       // libadwaita's
       const cx = gx + b.cx + 0.5;
       const cy = gy + b.cy + 0.5;
-      ctx.fillStyle = c.button(b.id);
+      ctx.fillStyle = disc(b.id);
       ctx.beginPath();
       ctx.roundRect(
         cx - BUTTON / 2,
@@ -426,12 +497,10 @@ export class Decorations {
           : `window-${b.id}`;
       ctx.save();
       ctx.translate(cx - 8, cy - 8);
-      ctx.fillStyle = c.fg;
+      ctx.fillStyle = fg;
       ctx.fill(glyph(name));
       ctx.restore();
     }
-
-    this._paintTitle(ctx, gx, gy, gw, c.fg, measure);
   }
 
   _paintTitle(ctx, gx, gy, gw, color, measure) {

@@ -175,6 +175,32 @@ export class GLTarget {
   }
 
   /**
+   * Copy one rectangle of this target to `(dx, dy)` of another, y-down.
+   * Both rectangles must lie inside their target.
+   */
+  copyRect(dst, { x, y, width, height }, dx, dy) {
+    const gl = this.gl;
+    flushDevice(gl);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst.fbo);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.blitFramebuffer(
+      x,
+      this.height - (y + height),
+      x + width,
+      this.height - y,
+      dx,
+      dst.height - (dy + height),
+      dx + width,
+      dst.height - dy,
+      gl.COLOR_BUFFER_BIT,
+      gl.NEAREST,
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    releaseDevice(gl);
+  }
+
+  /**
    * Shift a band of pixels in place — the scroll blit. Answers whether a
    * copy was made; false means nothing survives the shift and the caller
    * repaints as it would have anyway.
