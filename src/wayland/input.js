@@ -45,6 +45,10 @@ export class InputRouter {
     this._heldBlur = null;
     /** what the frame's hover last asked the cursor to be, or null */
     this._frameCursor = null;
+    /** the button held down from a press that moved the window, or null */
+    this._dragPress = null;
+    /** whether the pointer was last over the content */
+    this._overContent = false;
     /** touch points that began on the frame, which the tree never sees */
     this._frameTouches = new Set();
     this._wire();
@@ -139,8 +143,25 @@ export class InputRouter {
   _onMotion(ev) {
     const win = this.pointerWindow ?? this._window(ev.surface);
     if (!win) return;
+    const over = this._overContent;
     const hit = this._updateFrameHover(win, ev.x, ev.y);
-    if (hit.kind !== 'content' && !this.seat.buttonMask) return;
+    this._overContent = hit.kind === 'content';
+    if (hit.kind !== 'content' && !this.seat.buttonMask) {
+      // under an overlay a button lies on the tree, which hears the pointer
+      // leave what was under it
+      if (over && hit.kind === 'button' && win.decor.overlay) {
+        this._emit(win, 'mouseout', {
+          x: 0,
+          y: 0,
+          rootx: 0,
+          rooty: 0,
+          buttons: this._state(),
+          time: ev.time,
+          ...ev.device,
+        });
+      }
+      return;
+    }
     const p = this._point(win, ev.x, ev.y);
     this._emit(win, 'mousemove', {
       ...p,
@@ -188,6 +209,16 @@ export class InputRouter {
       }
     }
     const p = this._point(win, ev.x, ev.y);
+    // A press on the overlaid bar's empty stretch is the window's, and so is
+    // its release, where the compositor did not take the pointer first.
+    if (pressed && win.dragsAt?.(p.x, p.y)) {
+      this._dragPress = ev.button;
+      this._framePress(win, { kind: 'titlebar' }, ev);
+      return;
+    }
+    const dragged = this._dragPress === ev.button;
+    this._dragPress = null;
+    if (!pressed && dragged) return;
     this._emit(win, pressed ? 'mousedown' : 'mouseup', {
       ...p,
       rootx: p.x,
@@ -307,7 +338,10 @@ export class InputRouter {
     if (!win) return;
     if (ev.type === 'touchstart' && win.decor) {
       const hit = win.decor.hitTest(ev.x, ev.y, win.wl.width, win.wl.height);
-      if (hit.kind !== 'content') this._frameTouches.add(ev.id);
+      const at = this._point(win, ev.x, ev.y);
+      if (hit.kind !== 'content' || win.dragsAt?.(at.x, at.y)) {
+        this._frameTouches.add(ev.id);
+      }
     }
     if (this._frameTouches.has(ev.id)) {
       if (ev.type === 'touchend' || ev.type === 'touchcancel')

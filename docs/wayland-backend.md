@@ -248,6 +248,16 @@ A frameless window still creates the decoration object where the protocol
 exists, to _decline_ server-side: sway frames every toplevel that has not
 said `client_side`.
 
+`<window titleBar="overlay">` ([elements](elements.md#drawing-in-the-title-bar))
+asks for `client_side`, since only this backend's frame can have content drawn
+into it. The headerbar leaves the insets: the content reaches the top of the
+window, its corners rounded, and the buttons of the desktop's layout are
+painted over it as translucent discs. The bar is 47px or as tall as the
+title's font needs unless `titleBarHeight` says otherwise. A press on its empty
+stretch, or on a `windowDrag: 'drag'` box, is an `xdg_toplevel.move`, with the
+desktop's double, middle and right click actions. Where a compositor answers
+`server_side` all the same, there is no overlay and `useTitleBar()` says so.
+
 ## Layer surfaces: docks, panels, wallpapers
 
 Where the compositor advertises `zwlr_layer_shell_v1`, a `<window>` whose
