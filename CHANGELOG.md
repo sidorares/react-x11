@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.22.0](https://github.com/sidorares/react-x11/compare/v3.21.5...v3.22.0) (2027-01-02)
+
+
+### Features
+
+* **wayland:** &lt;window titleBar="overlay"&gt; draws the app up into the frame ([#1180](https://github.com/sidorares/react-x11/issues/1180)) ([8fac261](https://github.com/sidorares/react-x11/commit/8fac2612186ca90a754fd309be230cf3dc019a10))
+
 ## [3.21.5](https://github.com/sidorares/react-x11/compare/v3.21.4...v3.21.5) (2027-01-01)
 
 
